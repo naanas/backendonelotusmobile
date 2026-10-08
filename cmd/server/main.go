@@ -1,0 +1,187 @@
+package main
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/gin-contrib/cors"
+	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/onelotuspt/api/internal/auth"
+	"github.com/onelotuspt/api/internal/config"
+	"github.com/onelotuspt/api/internal/handler"
+	"github.com/onelotuspt/api/internal/middleware"
+	"github.com/onelotuspt/api/internal/mobile"
+	"github.com/onelotuspt/api/internal/repository"
+)
+
+func main() {
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("config: %v", err)
+	}
+
+	auth.SetSessionDuration(time.Duration(cfg.AdminSessionExpiresMinutes) * time.Minute)
+
+	ctx := context.Background()
+
+	poolConfig, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+	if err != nil {
+		log.Fatalf("database config: %v", err)
+	}
+
+	poolConfig.MinConns = 2
+	poolConfig.MaxConns = 10
+	poolConfig.MaxConnLifetime = 30 * time.Minute
+	poolConfig.HealthCheckPeriod = 30 * time.Second
+
+	if strings.Contains(cfg.DatabaseURL, ":6543") {
+		poolConfig.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+	}
+
+	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
+	if err != nil {
+		log.Fatalf("database connection: %v", err)
+	}
+	defer pool.Close()
+
+	repo := repository.New(pool, cfg.DBSchema)
+
+	if err := repo.Warmup(ctx); err != nil {
+		log.Fatalf("database warmup: %v", err)
+	}
+	log.Printf("connected to database (schema: %s)", cfg.DBSchema)
+
+	if err := bootstrapAdmin(ctx, repo, cfg); err != nil {
+		log.Printf("admin bootstrap warning: %v", err)
+	}
+
+	h := handler.New(repo)
+
+	if os.Getenv("GIN_MODE") == "" {
+		gin.SetMode(gin.ReleaseMode)
+	}
+
+	r := gin.New()
+	r.Use(gin.Logger(), gin.Recovery())
+	r.Use(cors.New(cors.Config{
+		AllowOrigins:     []string{cfg.CORSOrigin, "http://localhost:3000"},
+		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization", "X-App-Version"},
+		ExposeHeaders:    []string{"Content-Length", "X-Request-Ref"},
+		AllowCredentials: true,
+		MaxAge:           12 * time.Hour,
+	}))
+
+	public := r.Group("/api/v1")
+	public.Use(middleware.CachePublic(60))
+	{
+		public.GET("/health", h.Health)
+		public.GET("/home", h.GetHome)
+		public.GET("/settings", h.GetSettings)
+		public.GET("/services", h.GetServices)
+		public.GET("/services/:slug", h.GetServiceBySlug)
+		public.GET("/pricelist", h.GetPricelist)
+		public.GET("/testimonials", h.GetTestimonials)
+		public.GET("/posts", h.GetPosts)
+		public.GET("/posts/:slug", h.GetPostBySlug)
+		public.GET("/faqs", h.GetFAQs)
+		public.POST("/inquiries", h.CreateInquiry)
+	}
+
+	admin := r.Group("/api/v1/admin")
+	{
+		admin.POST("/login", h.AdminLogin)
+
+		protected := admin.Group("")
+		protected.Use(middleware.AdminAuth())
+		{
+			protected.GET("/me", h.AdminMe)
+			protected.GET("/dashboard", h.AdminDashboard)
+			protected.GET("/inquiries", h.AdminGetInquiries)
+			protected.PATCH("/inquiries/:id", h.AdminUpdateInquiry)
+			protected.GET("/services", h.AdminGetServices)
+			protected.POST("/services", h.AdminCreateService)
+			protected.PUT("/services/:id", h.AdminUpdateService)
+			protected.DELETE("/services/:id", h.AdminDeleteService)
+			protected.GET("/packages", h.AdminGetPackages)
+			protected.POST("/packages", h.AdminCreatePackage)
+			protected.PUT("/packages/:id", h.AdminUpdatePackage)
+			protected.DELETE("/packages/:id", h.AdminDeletePackage)
+			protected.GET("/testimonials", h.AdminGetTestimonials)
+			protected.POST("/testimonials", h.AdminCreateTestimonial)
+			protected.PUT("/testimonials/:id", h.AdminUpdateTestimonial)
+			protected.DELETE("/testimonials/:id", h.AdminDeleteTestimonial)
+			protected.GET("/posts", h.AdminGetPosts)
+			protected.POST("/posts", h.AdminCreatePost)
+			protected.PUT("/posts/:id", h.AdminUpdatePost)
+			protected.DELETE("/posts/:id", h.AdminDeletePost)
+			protected.GET("/faqs", h.AdminGetFAQs)
+			protected.POST("/faqs", h.AdminCreateFAQ)
+			protected.PUT("/faqs/:id", h.AdminUpdateFAQ)
+			protected.DELETE("/faqs/:id", h.AdminDeleteFAQ)
+			protected.PUT("/settings", h.AdminUpdateSettings)
+		}
+	}
+
+	// API aplikasi One Lotus Mobile (staf) — kontrak: onelotusmobile/docs/api-kontrak.md
+	mobile.Register(r, pool, mobile.Config{
+		MinAppVersion:    cfg.MobileMinAppVersion,
+		Maintenance:      cfg.MobileMaintenance,
+		MaintenanceUntil: cfg.MobileMaintenanceUntil,
+		TokenTTL:         time.Duration(cfg.MobileTokenTTLDays) * 24 * time.Hour,
+	})
+
+	srv := &http.Server{
+		Addr:    ":" + cfg.Port,
+		Handler: r,
+	}
+
+	go func() {
+		log.Printf("server listening on :%s", cfg.Port)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("server: %v", err)
+		}
+	}()
+
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+	log.Println("shutting down...")
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Fatalf("shutdown: %v", err)
+	}
+}
+
+func bootstrapAdmin(ctx context.Context, repo *repository.Repository, cfg *config.Config) error {
+	count, err := repo.CountAdmins(ctx)
+	if err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+	if cfg.AdminEmail == "" || cfg.AdminPassword == "" {
+		log.Println("no admin user found — set ADMIN_EMAIL and ADMIN_PASSWORD in .env to create one")
+		return nil
+	}
+	hash, err := auth.HashPassword(cfg.AdminPassword)
+	if err != nil {
+		return err
+	}
+	if err := repo.CreateAdmin(ctx, cfg.AdminEmail, cfg.AdminName, hash); err != nil {
+		return err
+	}
+	log.Printf("created default admin: %s", cfg.AdminEmail)
+	return nil
+}
