@@ -17,6 +17,10 @@ type Config struct {
 	Maintenance      bool
 	MaintenanceUntil *time.Time
 	TokenTTL         time.Duration // 0 = tidak kedaluwarsa (seperti Sanctum)
+	// OTPSender mengirim kode masuk pasien lewat WhatsApp; nil = fitur masuk pasien belum aktif (503).
+	OTPSender OTPSender
+	// PolicyVersion = versi kebijakan privasi; berubah → pasien diminta setuju ulang (PS-04).
+	PolicyVersion string
 }
 
 type Handler struct {
@@ -43,20 +47,78 @@ func Register(r *gin.Engine, pool *pgxpool.Pool, cfg Config) {
 	a.POST("/auth/logout", h.logout)
 	a.POST("/auth/password", h.changePassword)
 
+	desk := requireRole(RoleKasir, RoleOwner)
+	owner := requireRole(RoleOwner)
+
+	// Jadwal & sesi (TR-01, KS-01, KS-06, KS-08, OW-02)
 	a.GET("/sessions", h.listSessions)
+	a.POST("/sessions", desk, h.createSession)
+	a.POST("/sessions/bulk-move", desk, h.bulkMoveSessions)
+	a.PATCH("/sessions/:id", desk, h.updateSession)
 	a.PATCH("/sessions/:id/status", h.updateSessionStatus)
 	a.POST("/sessions/:id/reschedule-requests", requireRole(RoleTerapis), h.requestReschedule)
 	a.GET("/sessions/:id/record", h.getSessionRecord)
 	a.GET("/sessions/:id/invoice", h.getInvoice)
+	a.GET("/slots", desk, h.listSlots)
+	a.GET("/reschedule-requests", desk, h.listRescheduleRequests)
+	a.POST("/reschedule-requests/:id/handle", desk, h.handleRescheduleRequest)
 
+	// Pasien (TR-05, TR-06, KS-03..05, OW-03)
 	a.GET("/patients", h.searchPatients)
+	a.POST("/patients", desk, h.createPatient)
 	a.GET("/patients/:id", h.getPatient)
+	a.PUT("/patients/:id", desk, h.updatePatient)
+	a.POST("/patients/:id/archive", desk, h.archivePatient(true))
+	a.POST("/patients/:id/restore", owner, h.archivePatient(false))
 	a.GET("/patients/:id/records", h.patientRecords)
 	a.GET("/patients/:id/legacy-records", requireRole(RoleTerapis, RoleOwner), h.legacyRecords)
 
 	a.PUT("/session-records/:id", requireRole(RoleTerapis), h.putSessionRecord)
 
 	a.GET("/services", h.listServices)
+
+	// Cabang, ruang, terapis (KS-06, OW-17)
+	a.GET("/branches/:id", h.getBranch)
+	a.PUT("/branches/:id", owner, h.updateBranch)
+	a.GET("/branches/:id/rooms", h.listRooms)
+	a.POST("/branches/:id/rooms", owner, h.saveRoom)
+	a.PUT("/branches/:id/rooms/:room_id", owner, h.saveRoom)
+	a.GET("/branches/:id/therapists", desk, h.listTherapists)
+
+	// Ketersediaan terapis & cuti (TR-02, TR-03, OW-06)
+	a.GET("/therapist-blocks", h.listBlocks)
+	a.POST("/therapist-blocks", requireRole(RoleTerapis), h.createBlock)
+	a.DELETE("/therapist-blocks/:id", requireRole(RoleTerapis), h.deleteBlock)
+	a.GET("/leave-requests", h.listLeaves)
+	a.POST("/leave-requests", requireRole(RoleTerapis), h.createLeave)
+	a.POST("/leave-requests/:id/cancel", requireRole(RoleTerapis), h.cancelLeave)
+	a.POST("/leave-requests/:id/decision", owner, h.decideLeave)
+	a.GET("/password-reset-requests", owner, h.listPasswordResets)
+	a.POST("/password-reset-requests/:id/decision", owner, h.resolvePasswordReset)
+
+	// Kelola staf (OW-08)
+	a.GET("/staff", owner, h.listStaff)
+	a.POST("/staff", owner, h.createStaff)
+	a.PUT("/staff/:id", owner, h.updateStaff)
+	a.POST("/staff/:id/activate", owner, h.setStaffActive(true))
+	a.POST("/staff/:id/deactivate", owner, h.setStaffActive(false))
+	a.POST("/staff/:id/reset-password", owner, h.resetStaffPassword)
+	a.POST("/staff/:id/revoke-tokens", owner, h.revokeStaffTokens)
+
+	// Pasien di aplikasi yang sama (UM-04 nomor HP, PS-02..04, PS-10, PS-20). Token pasien terpisah dari staf.
+	ps := v1.Group("/pasien")
+	ps.POST("/otp", h.requestOTP)
+	ps.POST("/otp/verify", h.verifyOTP)
+	pa := ps.Group("", h.requirePatient)
+	pa.GET("/me", h.patientMe)
+	pa.POST("/logout", h.patientLogout)
+	pa.GET("/link-candidates", h.patientLinkCandidates)
+	pa.POST("/link", h.patientLink)
+	pa.POST("/register", h.patientRegister)
+	pa.POST("/consent", h.patientConsent)
+	pa.POST("/account/deletion-otp", h.patientDeletionOTP)
+	pa.POST("/account/deletion", h.patientDeletion)
+	pa.GET("/sessions", requireLinked, h.patientSessionList)
 
 	r.NoRoute(func(c *gin.Context) {
 		if strings.HasPrefix(c.Request.URL.Path, "/v1/") {
@@ -219,13 +281,9 @@ func (h *Handler) updateSessionStatus(c *gin.Context) {
 	if !ok {
 		return
 	}
-	u := currentUser(c)
-	if u.OnlyTherapist() && !therapistStatuses[req.Status] {
-		forbidden(c)
-		return
-	}
-	if err := h.store.updateSessionStatus(c.Request.Context(), s.ID, req.Status, at, req.Reason); err != nil {
-		serverError(c, err)
+	// Aturan perpindahan & peran (§6.2, §7) diperiksa di dalam transaksi terhadap status terbaru.
+	if err := h.store.setSessionStatus(c.Request.Context(), currentUser(c), s.ID, req.Status, at, req.Reason, staffActor(c)); err != nil {
+		storeError(c, err)
 		return
 	}
 	updated, err := h.store.session(c.Request.Context(), s.ID)
@@ -290,7 +348,7 @@ func (h *Handler) redactPatient(c *gin.Context, p *Patient) error {
 	return nil
 }
 
-// GET /v1/patients?q=&page=&per_page=20&scope=mine
+// GET /v1/patients?q=&page=&per_page=20&scope=mine&archived=&has_package=&away=&unpaid=
 func (h *Handler) searchPatients(c *gin.Context) {
 	u := currentUser(c)
 	page, perPage := pageParams(c)
@@ -299,7 +357,18 @@ func (h *Handler) searchPatients(c *gin.Context) {
 		id := mustID(u.ID)
 		mine = &id
 	}
-	list, total, err := h.store.searchPatients(c.Request.Context(), c.Query("q"), mine, page, perPage)
+	f := patientFilter{
+		Archived:   c.Query("archived") == "true",
+		HasPackage: c.Query("has_package") == "true",
+		Away:       c.Query("away") == "true",
+		Unpaid:     c.Query("unpaid") == "true",
+	}
+	// Arsip hanya untuk owner (OW-03); tagihan bukan urusan terapis (§7).
+	if f.Archived && !u.Has(RoleOwner) || f.Unpaid && u.OnlyTherapist() {
+		forbidden(c)
+		return
+	}
+	list, total, err := h.store.searchPatients(c.Request.Context(), c.Query("q"), mine, f, page, perPage)
 	if err != nil {
 		serverError(c, err)
 		return
@@ -319,7 +388,7 @@ func (h *Handler) loadPatient(c *gin.Context) (*Patient, bool) {
 		notFound(c)
 		return nil, false
 	}
-	p, err := h.store.patient(c.Request.Context(), id)
+	p, err := h.store.patient(c.Request.Context(), id, currentUser(c).Has(RoleOwner))
 	if errors.Is(err, errNotFound) {
 		notFound(c)
 		return nil, false

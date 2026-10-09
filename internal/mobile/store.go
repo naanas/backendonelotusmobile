@@ -73,7 +73,7 @@ func (s *Store) recordFailedLogin(ctx context.Context, userID int64, maxAttempts
 }
 
 func (s *Store) resetFailedLogins(ctx context.Context, userID int64) error {
-	_, err := s.pool.Exec(ctx, `UPDATE mobile.staff SET failed_logins = 0, locked_until = NULL WHERE user_id = $1`, userID)
+	_, err := s.pool.Exec(ctx, `UPDATE mobile.staff SET failed_logins = 0, locked_until = NULL, last_login_at = now() WHERE user_id = $1`, userID)
 	return err
 }
 
@@ -180,7 +180,7 @@ func (s *Store) createPasswordResetRequest(ctx context.Context, username string,
 const sessionSelect = `
 	SELECT s.id::text, s.patient_id::text, p.nama, p.nomor, s.therapist_id::text, tu.name,
 	       s.service_id::text, sv.name, s.branch_id, s.start_at, s.duration_min, s.status, s.room,
-	       s.home_visit, s.note, s.arrived_at, s.started_at, s.ended_at,
+	       s.home_visit, s.note, s.arrived_at, s.started_at, s.ended_at, s.source, s.needs_action,
 	       NOT EXISTS (SELECT 1 FROM public.perawatan pr WHERE pr.data_pasien_id = s.patient_id AND pr.deleted_at IS NULL)
 	       AND NOT EXISTS (SELECT 1 FROM mobile.sessions o WHERE o.patient_id = s.patient_id AND o.start_at < s.start_at
 	                       AND o.status IN ('done','unpaid','paid'))
@@ -195,7 +195,7 @@ func scanSession(row pgx.Row) (*Session, error) {
 	var hv []byte
 	err := row.Scan(&ss.ID, &ss.PatientID, &ss.PatientName, &ss.PatientNumber, &ss.TherapistID, &ss.TherapistName,
 		&ss.ServiceID, &ss.ServiceName, &ss.BranchID, &ss.StartAt, &ss.DurationMin, &ss.Status, &ss.Room,
-		&hv, &ss.Note, &ss.ArrivedAt, &ss.StartedAt, &ss.EndedAt, &ss.IsNewPatient)
+		&hv, &ss.Note, &ss.ArrivedAt, &ss.StartedAt, &ss.EndedAt, &ss.Source, &ss.NeedsAction, &ss.IsNewPatient)
 	if err != nil {
 		return nil, err
 	}
@@ -240,44 +240,6 @@ func (s *Store) session(ctx context.Context, id string) (*Session, error) {
 	return ss, noRows(err)
 }
 
-// updateSessionStatus memakai waktu kejadian dari HP ([at]), bukan waktu terima (outbox bisa terlambat).
-// Kiriman ulang yang lebih tua dari status terakhir diabaikan agar urutan tetap benar.
-// Saat sesi selesai, tagihan Draft dibentuk dari layanan sesi (§A TR-04).
-func (s *Store) updateSessionStatus(ctx context.Context, id, status string, at time.Time, reason *string) error {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	_, err = tx.Exec(ctx, `
-		UPDATE mobile.sessions SET
-			status        = $2,
-			status_at     = $3,
-			status_reason = $4,
-			arrived_at    = CASE WHEN $2 = 'arrived' THEN coalesce(arrived_at, $3) ELSE arrived_at END,
-			started_at    = CASE WHEN $2 = 'running' THEN coalesce(started_at, $3) ELSE started_at END,
-			ended_at      = CASE WHEN $2 = 'done'    THEN coalesce(ended_at, $3)   ELSE ended_at END,
-			updated_at    = now()
-		WHERE id = $1 AND (status_at IS NULL OR status_at <= $3)
-	`, id, status, at, reason)
-	if err != nil {
-		return err
-	}
-	if status == "done" {
-		_, err = tx.Exec(ctx, `
-			INSERT INTO mobile.invoices (session_id, patient_id, items, total)
-			SELECT s.id, s.patient_id, jsonb_build_array(jsonb_build_object('label', sv.name, 'amount', sv.price)), sv.price
-			FROM mobile.sessions s JOIN mobile.services sv ON sv.id = s.service_id
-			WHERE s.id = $1
-			ON CONFLICT (session_id) DO NOTHING
-		`, id)
-		if err != nil {
-			return err
-		}
-	}
-	return tx.Commit(ctx)
-}
-
 func (s *Store) createRescheduleRequest(ctx context.Context, sessionID string, by int64, reason string, proposal *string, at time.Time) error {
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO mobile.reschedule_requests (session_id, requested_by, reason, proposal, requested_at)
@@ -307,7 +269,8 @@ const patientSelect = `
 	       GREATEST(
 	         (SELECT max(ses.start_at) FROM mobile.sessions ses WHERE ses.patient_id = p.id AND ses.status IN ('done','unpaid','paid')),
 	         (SELECT max(pr.created_at) AT TIME ZONE 'Asia/Jakarta' FROM public.perawatan pr WHERE pr.data_pasien_id = p.id AND pr.deleted_at IS NULL)
-	       )
+	       ),
+	       p.deleted_at AT TIME ZONE 'Asia/Jakarta'
 	FROM public.data_pasiens p
 	LEFT JOIN mobile.patient_notes n ON n.patient_id = p.id
 	LEFT JOIN LATERAL (
@@ -325,7 +288,7 @@ func scanPatient(row pgx.Row) (*Patient, error) {
 	var pkExpires *time.Time
 	err := row.Scan(&p.ID, &p.Number, &p.Name, &birth, &p.BirthPlace, &p.Phone, &p.Address, &p.Gender,
 		&p.Institution, &p.Hobby, &p.HeightCm, &p.WeightKg, &p.MedicalAlert,
-		&pkName, &pkRemaining, &pkTotal, &pkExpires, &p.LastVisitAt)
+		&pkName, &pkRemaining, &pkTotal, &pkExpires, &p.LastVisitAt, &p.ArchivedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -334,7 +297,7 @@ func scanPatient(row pgx.Row) (*Patient, error) {
 		p.BirthDate = &d
 	}
 	p.Gender = normalizeGender(p.Gender)
-	p.LastVisitAt = utc(p.LastVisitAt)
+	p.LastVisitAt, p.ArchivedAt = utc(p.LastVisitAt), utc(p.ArchivedAt)
 	if pkName != nil {
 		p.ActivePackage = &PackageSummary{Name: *pkName, Remaining: *pkRemaining, Total: *pkTotal, ExpiresAt: utc(pkExpires)}
 	}
@@ -358,16 +321,49 @@ func normalizeGender(g *string) *string {
 	return &v
 }
 
-func (s *Store) patient(ctx context.Context, id int64) (*Patient, error) {
-	p, err := scanPatient(s.pool.QueryRow(ctx, patientSelect+` WHERE p.id = $1 AND p.deleted_at IS NULL`, id))
+// patient: [withArchived] untuk owner (OW-03 pulihkan arsip).
+func (s *Store) patient(ctx context.Context, id int64, withArchived ...bool) (*Patient, error) {
+	cond := ` AND p.deleted_at IS NULL`
+	if len(withArchived) > 0 && withArchived[0] {
+		cond = ``
+	}
+	p, err := scanPatient(s.pool.QueryRow(ctx, patientSelect+` WHERE p.id = $1`+cond, id))
 	return p, noRows(err)
+}
+
+// patientFilter = FilterChips KS-03 / OW-03.
+type patientFilter struct {
+	Archived   bool // hanya arsip (owner)
+	HasPackage bool // punya paket aktif
+	Away       bool // belum kembali > 30 hari
+	Unpaid     bool // punya tagihan belum lunas
 }
 
 // searchPatients: nama, nomor (`0412` / `#0412`), atau 4 digit akhir HP. [mineOf] = pasien yang pernah
 // ditangani terapis tsb. (TR-06).
-func (s *Store) searchPatients(ctx context.Context, q string, mineOf *int64, page, perPage int) ([]Patient, int, error) {
+func (s *Store) searchPatients(ctx context.Context, q string, mineOf *int64, f patientFilter, page, perPage int) ([]Patient, int, error) {
 	q = strings.TrimPrefix(strings.TrimSpace(q), "#")
 	where := []string{"p.deleted_at IS NULL"}
+	if f.Archived {
+		where[0] = "p.deleted_at IS NOT NULL"
+	}
+	if f.HasPackage {
+		where = append(where, `EXISTS (SELECT 1 FROM mobile.patient_packages pp WHERE pp.patient_id = p.id
+			AND pp.remaining > 0 AND (pp.expires_at IS NULL OR pp.expires_at > now()))`)
+	}
+	if f.Unpaid {
+		where = append(where, `EXISTS (SELECT 1 FROM mobile.invoices iv WHERE iv.patient_id = p.id
+			AND iv.status IN ('unpaid','pending','pending_verify','partial'))`)
+	}
+	if f.Away {
+		// Pernah datang, tapi kunjungan terakhir (sesi baru maupun catatan lama) lebih dari 30 hari lalu.
+		where = append(where, `GREATEST(
+			(SELECT max(ses.start_at) FROM mobile.sessions ses WHERE ses.patient_id = p.id AND ses.status IN ('done','unpaid','paid')),
+			(SELECT max(pr.created_at) AT TIME ZONE 'Asia/Jakarta' FROM public.perawatan pr WHERE pr.data_pasien_id = p.id AND pr.deleted_at IS NULL)
+		) < now() - interval '30 days'
+		AND NOT EXISTS (SELECT 1 FROM mobile.sessions up WHERE up.patient_id = p.id
+			AND up.status IN ('awaiting_confirmation','scheduled','arrived','running'))`)
+	}
 	args := []any{}
 	arg := func(v any) string {
 		args = append(args, v)

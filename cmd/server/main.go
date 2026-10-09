@@ -131,13 +131,19 @@ func main() {
 		}
 	}
 
-	// API aplikasi One Lotus Mobile (staf) — kontrak: onelotusmobile/docs/api-kontrak.md
-	mobile.Register(r, pool, mobile.Config{
+	// API aplikasi One Lotus Mobile (staf & pasien) — kontrak: onelotusmobile/docs/api-kontrak.md
+	mobileCfg := mobile.Config{
 		MinAppVersion:    cfg.MobileMinAppVersion,
 		Maintenance:      cfg.MobileMaintenance,
 		MaintenanceUntil: cfg.MobileMaintenanceUntil,
 		TokenTTL:         time.Duration(cfg.MobileTokenTTLDays) * 24 * time.Hour,
-	})
+		PolicyVersion:    cfg.MobilePolicyVersion,
+	}
+	if cfg.MobileOTPDevLog {
+		log.Println("WARNING: MOBILE_OTP_DEV_LOG aktif — kode OTP pasien ditulis ke log, jangan dipakai di produksi")
+		mobileCfg.OTPSender = mobile.LogOTPSender{}
+	}
+	mobile.Register(r, pool, mobileCfg)
 
 	srv := &http.Server{
 		Addr:    ":" + cfg.Port,

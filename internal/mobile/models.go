@@ -81,6 +81,8 @@ type Session struct {
 	ArrivedAt     *time.Time `json:"arrived_at"`
 	StartedAt     *time.Time `json:"started_at"`
 	EndedAt       *time.Time `json:"ended_at"`
+	Source        string     `json:"source"`       // front_desk | walk_in | app | website
+	NeedsAction   bool       `json:"needs_action"` // KS-08: belum dapat pengganti
 }
 
 // Siklus status sesi (§6.2).
@@ -88,9 +90,6 @@ var sessionStatuses = map[string]bool{
 	"awaiting_confirmation": true, "scheduled": true, "arrived": true, "running": true,
 	"done": true, "unpaid": true, "paid": true, "no_show": true, "cancelled": true,
 }
-
-// Status yang boleh diset terapis dari jadwalnya sendiri (TR-01).
-var therapistStatuses = map[string]bool{"arrived": true, "running": true, "done": true, "no_show": true}
 
 type PackageSummary struct {
 	Name      string     `json:"name"`
@@ -115,6 +114,7 @@ type Patient struct {
 	MedicalAlert  *string         `json:"medical_alert"`
 	ActivePackage *PackageSummary `json:"active_package"`
 	LastVisitAt   *time.Time      `json:"last_visit_at"`
+	ArchivedAt    *time.Time      `json:"archived_at"`
 }
 
 // Day = tanggal tanpa jam, diserialisasi `YYYY-MM-DD`.

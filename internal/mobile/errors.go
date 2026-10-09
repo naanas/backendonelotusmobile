@@ -3,6 +3,7 @@ package mobile
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"log"
 	"net/http"
 	"strings"
@@ -18,6 +19,8 @@ type apiError struct {
 	Errors  map[string][]string `json:"errors,omitempty"`
 	Ref     string              `json:"ref"`
 	Server  any                 `json:"server,omitempty"`
+	// 409 duplicate_patient: pasien yang mirip, untuk sheet pasien ganda.
+	Candidates any `json:"candidates,omitempty"`
 }
 
 const refKey = "request_ref"
@@ -57,6 +60,33 @@ func notFound(c *gin.Context) {
 func serverError(c *gin.Context, err error) {
 	log.Printf("[%s] %s %s: %v", ref(c), c.Request.Method, c.FullPath(), err)
 	abort(c, http.StatusInternalServerError, "server_error", "Terjadi kendala di server.")
+}
+
+// errUser = aturan bisnis dilanggar; dikirim sebagai 422 validation dengan pesan di field terkait
+// (aplikasi menampilkannya inline / toast, outbox tidak mencoba ulang).
+type errUser struct {
+	Field   string
+	Message string
+}
+
+func (e *errUser) Error() string { return e.Message }
+
+// storeError memetakan error dari Store ke respons (422 / 403 / 404 / 500).
+func storeError(c *gin.Context, err error) {
+	var ue *errUser
+	var te *errTransition
+	switch {
+	case errors.As(err, &ue):
+		badRequest(c, map[string][]string{ue.Field: {ue.Message}})
+	case errors.As(err, &te):
+		badRequest(c, map[string][]string{"status": {te.Error()}})
+	case errors.Is(err, errForbidden):
+		forbidden(c)
+	case errors.Is(err, errNotFound):
+		notFound(c)
+	default:
+		serverError(c, err)
+	}
 }
 
 // data membungkus respons resource seperti Laravel API Resource.

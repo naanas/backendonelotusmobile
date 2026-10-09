@@ -26,6 +26,9 @@ type Config struct {
 	MobileMaintenance      bool
 	MobileMaintenanceUntil *time.Time
 	MobileTokenTTLDays     int
+	// Masuk pasien: kode OTP hanya ditulis ke log (pengembangan) sampai penyedia WhatsApp dipilih.
+	MobileOTPDevLog     bool
+	MobilePolicyVersion string
 }
 
 func Load() (*Config, error) {
@@ -53,6 +56,8 @@ func Load() (*Config, error) {
 		MobileMaintenance:          env("MOBILE_MAINTENANCE", "false") == "true",
 		MobileMaintenanceUntil:     envTime("MOBILE_MAINTENANCE_UNTIL"),
 		MobileTokenTTLDays:         envInt("MOBILE_TOKEN_TTL_DAYS", 90),
+		MobileOTPDevLog:            env("MOBILE_OTP_DEV_LOG", "false") == "true",
+		MobilePolicyVersion:        env("MOBILE_POLICY_VERSION", "2026-10"),
 	}, nil
 }
 
@@ -88,8 +93,8 @@ func envTime(key string) *time.Time {
 func resolveDatabaseURL() (string, error) {
 	password := env("DB_PASSWORD", "")
 	if password != "" {
-		user := env("DB_USER", "postgres.htwmlltduwhwwiofacch")
-		host := env("DB_HOST", "aws-1-ap-northeast-1.pooler.supabase.com")
+		user := env("DB_USER", "postgres.nycuvpbvozmihdnjstrl")
+		host := env("DB_HOST", "aws-0-ap-southeast-2.pooler.supabase.com")
 		port := env("DB_PORT", "5432") // session pooler — lebih stabil untuk Go backend
 		dbName := env("DB_NAME", "postgres")
 
