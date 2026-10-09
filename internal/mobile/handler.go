@@ -21,8 +21,6 @@ type Config struct {
 	OTPSender OTPSender
 	// PolicyVersion = versi kebijakan privasi; berubah → pasien diminta setuju ulang (PS-04).
 	PolicyVersion string
-	// IntakeBaseURL = alamat website; QR intake KS-02 menunjuk ke {IntakeBaseURL}/intake/{kode} (WB-01).
-	IntakeBaseURL string
 }
 
 type Handler struct {

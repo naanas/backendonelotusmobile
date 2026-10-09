@@ -15,7 +15,11 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// WB-01 Form intake via QR → KS-02 "Baru masuk" → verifikasi (KS-04) → pasien.
+// Form intake via QR (WB-01, di aplikasi) → KS-02 "Baru masuk" → verifikasi (KS-04) → pasien.
+
+// intakeLinkPrefix: isi QR KS-02. Dipindai kamera HP → membuka aplikasi One Lotus langsung di form intake;
+// dipindai dari dalam aplikasi → kode diambil dari tautan ini.
+const intakeLinkPrefix = "onelotus://app/intake/"
 
 const (
 	intakeMaxBody        = 8 << 20 // 3 foto yang sudah diperkecil browser + isian
@@ -449,7 +453,7 @@ func (l *ipLimiter) allow(ip string, now time.Time) bool {
 	return true
 }
 
-// ---------- Handler publik (WB-01) ----------
+// ---------- Handler publik (form intake di aplikasi, tanpa login) ----------
 
 // GET /v1/public/intake/{code} — info cabang untuk judul form.
 func (h *Handler) publicIntakeInfo(c *gin.Context) {
@@ -647,6 +651,6 @@ func (h *Handler) intakeLink(rotate bool) gin.HandlerFunc {
 			storeError(c, err)
 			return
 		}
-		data(c, http.StatusOK, gin.H{"code": code, "url": strings.TrimRight(h.cfg.IntakeBaseURL, "/") + "/intake/" + code})
+		data(c, http.StatusOK, gin.H{"code": code, "url": intakeLinkPrefix + code})
 	}
 }
