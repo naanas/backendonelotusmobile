@@ -138,6 +138,7 @@ func main() {
 		MaintenanceUntil: cfg.MobileMaintenanceUntil,
 		TokenTTL:         time.Duration(cfg.MobileTokenTTLDays) * 24 * time.Hour,
 		PolicyVersion:    cfg.MobilePolicyVersion,
+		IntakeBaseURL:    cfg.MobileIntakeBaseURL,
 	}
 	if cfg.MobileOTPDevLog {
 		log.Println("WARNING: MOBILE_OTP_DEV_LOG aktif — kode OTP pasien ditulis ke log, jangan dipakai di produksi")

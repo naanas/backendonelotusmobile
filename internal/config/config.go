@@ -29,6 +29,8 @@ type Config struct {
 	// Masuk pasien: kode OTP hanya ditulis ke log (pengembangan) sampai penyedia WhatsApp dipilih.
 	MobileOTPDevLog     bool
 	MobilePolicyVersion string
+	// Alamat website untuk QR form intake (WB-01)
+	MobileIntakeBaseURL string
 }
 
 func Load() (*Config, error) {
@@ -58,6 +60,7 @@ func Load() (*Config, error) {
 		MobileTokenTTLDays:         envInt("MOBILE_TOKEN_TTL_DAYS", 90),
 		MobileOTPDevLog:            env("MOBILE_OTP_DEV_LOG", "false") == "true",
 		MobilePolicyVersion:        env("MOBILE_POLICY_VERSION", "2026-10"),
+		MobileIntakeBaseURL:        env("MOBILE_INTAKE_BASE_URL", "http://localhost:3000"),
 	}, nil
 }
 

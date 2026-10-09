@@ -199,7 +199,15 @@ func (s *Store) createPatient(ctx context.Context, in *patientInput, a actor) (i
 		return 0, err
 	}
 	defer tx.Rollback(ctx)
+	id, err := s.createPatientTx(ctx, tx, in, a)
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit(ctx)
+}
 
+// createPatientTx = createPatient di dalam transaksi pemanggil (dipakai juga verifikasi intake KS-02).
+func (s *Store) createPatientTx(ctx context.Context, tx pgx.Tx, in *patientInput, a actor) (int64, error) {
 	number, err := nextPatientNumber(ctx, tx)
 	if err != nil {
 		return 0, err
@@ -234,7 +242,7 @@ func (s *Store) createPatient(ctx context.Context, in *patientInput, a actor) (i
 	}); err != nil {
 		return 0, err
 	}
-	return id, tx.Commit(ctx)
+	return id, nil
 }
 
 // phone0: disimpan dengan awalan 0 seperti data lama (0812…).

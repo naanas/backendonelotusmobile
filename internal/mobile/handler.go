@@ -21,11 +21,14 @@ type Config struct {
 	OTPSender OTPSender
 	// PolicyVersion = versi kebijakan privasi; berubah → pasien diminta setuju ulang (PS-04).
 	PolicyVersion string
+	// IntakeBaseURL = alamat website; QR intake KS-02 menunjuk ke {IntakeBaseURL}/intake/{kode} (WB-01).
+	IntakeBaseURL string
 }
 
 type Handler struct {
-	store *Store
-	cfg   Config
+	store         *Store
+	cfg           Config
+	intakeLimiter *ipLimiter
 }
 
 const (
@@ -36,7 +39,7 @@ const (
 
 // Register memasang API aplikasi One Lotus Mobile di /v1 (kontrak: onelotusmobile/docs/api-kontrak.md).
 func Register(r *gin.Engine, pool *pgxpool.Pool, cfg Config) {
-	h := &Handler{store: NewStore(pool), cfg: cfg}
+	h := &Handler{store: NewStore(pool), cfg: cfg, intakeLimiter: newIPLimiter(intakePerIPPerHour)}
 
 	v1 := r.Group("/v1", RequestRef(), noStore)
 	v1.GET("/app/status", h.appStatus)
@@ -95,6 +98,18 @@ func Register(r *gin.Engine, pool *pgxpool.Pool, cfg Config) {
 	a.POST("/leave-requests/:id/decision", owner, h.decideLeave)
 	a.GET("/password-reset-requests", owner, h.listPasswordResets)
 	a.POST("/password-reset-requests/:id/decision", owner, h.resolvePasswordReset)
+
+	// Intake pasien baru via QR (WB-01 publik → KS-02 kasir)
+	pub := v1.Group("/public")
+	pub.GET("/intake/:code", h.publicIntakeInfo)
+	pub.POST("/intake/:code", h.publicIntakeSubmit)
+	a.GET("/intake", desk, h.listIntakes)
+	a.GET("/intake/:id", desk, h.getIntake)
+	a.GET("/intake/:id/attachments/:att", desk, h.getIntakeAttachment)
+	a.POST("/intake/:id/process", desk, h.processIntake)
+	a.POST("/intake/:id/discard", desk, h.discardIntake)
+	a.GET("/branches/:id/intake-link", desk, h.intakeLink(false))
+	a.POST("/branches/:id/intake-link/rotate", desk, h.intakeLink(true))
 
 	// Kelola staf (OW-08)
 	a.GET("/staff", owner, h.listStaff)
