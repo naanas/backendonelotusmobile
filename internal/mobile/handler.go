@@ -55,6 +55,7 @@ func Register(r *gin.Engine, pool *pgxpool.Pool, cfg Config) {
 	a.GET("/sessions", h.listSessions)
 	a.POST("/sessions", desk, h.createSession)
 	a.POST("/sessions/bulk-move", desk, h.bulkMoveSessions)
+	a.GET("/sessions/:id", h.getSession)
 	a.PATCH("/sessions/:id", desk, h.updateSession)
 	a.PATCH("/sessions/:id/status", h.updateSessionStatus)
 	a.POST("/sessions/:id/reschedule-requests", requireRole(RoleTerapis), h.requestReschedule)
@@ -255,6 +256,13 @@ func (h *Handler) listSessions(c *gin.Context) {
 		return
 	}
 	data(c, http.StatusOK, list)
+}
+
+// GET /v1/sessions/{id} — detail satu sesi (rekam sesi TR-04, home visit TR-09). Akses sama dengan daftar.
+func (h *Handler) getSession(c *gin.Context) {
+	if s, ok := h.loadSession(c, c.Param("id")); ok {
+		data(c, http.StatusOK, s)
+	}
 }
 
 type statusRequest struct {
