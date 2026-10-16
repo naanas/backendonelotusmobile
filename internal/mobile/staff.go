@@ -27,11 +27,11 @@ func (s *Store) staffList(ctx context.Context, branches []string) ([]StaffMember
 	rows, err := s.pool.Query(ctx, `
 		SELECT u.id::text, u.username, u.name, st.roles, st.must_change_password, st.phone, st.is_active, st.last_login_at,
 		       coalesce((SELECT jsonb_agg(jsonb_build_object('id', b.id, 'name', b.name, 'address', b.address) ORDER BY b.name)
-		                 FROM mobile.staff_branches sb JOIN mobile.branches b ON b.id = sb.branch_id
+		                 FROM staff_branches sb JOIN branches b ON b.id = sb.branch_id
 		                 WHERE sb.user_id = st.user_id), '[]')
-		FROM mobile.staff st JOIN public.users u ON u.id = st.user_id AND u.deleted_at IS NULL
-		WHERE EXISTS (SELECT 1 FROM mobile.staff_branches sb WHERE sb.user_id = st.user_id AND sb.branch_id = ANY($1))
-		   OR NOT EXISTS (SELECT 1 FROM mobile.staff_branches sb WHERE sb.user_id = st.user_id)
+		FROM staff st JOIN public.users u ON u.id = st.user_id
+		WHERE EXISTS (SELECT 1 FROM staff_branches sb WHERE sb.user_id = st.user_id AND sb.branch_id = ANY($1))
+		   OR NOT EXISTS (SELECT 1 FROM staff_branches sb WHERE sb.user_id = st.user_id)
 		ORDER BY st.is_active DESC, u.name
 	`, branches)
 	if err != nil {
@@ -55,7 +55,7 @@ func (s *Store) staffMember(ctx context.Context, id int64) (*StaffMember, error)
 		return nil, err
 	}
 	m := StaffMember{StaffUser: *u}
-	err = s.pool.QueryRow(ctx, `SELECT phone, is_active, last_login_at FROM mobile.staff WHERE user_id = $1`, id).
+	err = s.pool.QueryRow(ctx, `SELECT phone, is_active, last_login_at FROM staff WHERE user_id = $1`, id).
 		Scan(&m.Phone, &m.IsActive, &m.LastLoginAt)
 	m.LastLoginAt = utc(m.LastLoginAt)
 	return &m, noRows(err)
@@ -110,17 +110,17 @@ func (in *staffInput) validate(creating bool) map[string][]string {
 
 func setBranches(ctx context.Context, tx pgx.Tx, userID int64, branchIDs []string) error {
 	var known int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM mobile.branches WHERE id = ANY($1) AND is_active`, branchIDs).Scan(&known); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM branches WHERE id = ANY($1) AND is_active`, branchIDs).Scan(&known); err != nil {
 		return err
 	}
 	if known != len(branchIDs) {
 		return &errUser{"branch_ids", "Cabang tidak dikenal."}
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM mobile.staff_branches WHERE user_id = $1 AND branch_id <> ALL($2)`, userID, branchIDs); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM staff_branches WHERE user_id = $1 AND branch_id <> ALL($2)`, userID, branchIDs); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `
-		INSERT INTO mobile.staff_branches (user_id, branch_id) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING
+		INSERT INTO staff_branches (user_id, branch_id) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING
 	`, userID, branchIDs)
 	return err
 }
@@ -150,8 +150,8 @@ func (s *Store) createStaff(ctx context.Context, in *staffInput, a actor) (int64
 	}
 	var id int64
 	err = tx.QueryRow(ctx, `
-		INSERT INTO public.users (name, username, password, status, created_at, updated_at)
-		VALUES ($1, $2, $3, 'aktif', now(), now()) RETURNING id
+		INSERT INTO public.users (name, username, password, created_at, updated_at)
+		VALUES ($1, $2, $3, now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC') RETURNING id
 	`, in.Name, in.Username, string(hash)).Scan(&id)
 	if pgConstraint(err) != "" {
 		return 0, "", &errUser{"username", "Username sudah dipakai."}
@@ -160,7 +160,7 @@ func (s *Store) createStaff(ctx context.Context, in *staffInput, a actor) (int64
 		return 0, "", err
 	}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO mobile.staff (user_id, roles, must_change_password, phone) VALUES ($1, $2, true, $3)
+		INSERT INTO staff (user_id, roles, must_change_password, phone) VALUES ($1, $2, true, $3)
 	`, id, in.Roles, in.Phone); err != nil {
 		return 0, "", err
 	}
@@ -179,7 +179,7 @@ func (s *Store) createStaff(ctx context.Context, in *staffInput, a actor) (int64
 func otherActiveOwners(ctx context.Context, tx pgx.Tx, exceptID int64) (int, error) {
 	var n int
 	err := tx.QueryRow(ctx, `
-		SELECT count(*) FROM mobile.staff WHERE is_active AND 'owner' = ANY(roles) AND user_id <> $1
+		SELECT count(*) FROM staff WHERE is_active AND 'owner' = ANY(roles) AND user_id <> $1
 	`, exceptID).Scan(&n)
 	return n, err
 }
@@ -191,7 +191,7 @@ func (s *Store) updateStaff(ctx context.Context, id int64, in *staffInput, a act
 	}
 	defer tx.Rollback(ctx)
 	var roles []string
-	if err := tx.QueryRow(ctx, `SELECT roles FROM mobile.staff WHERE user_id = $1 FOR UPDATE`, id).Scan(&roles); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT roles FROM staff WHERE user_id = $1 FOR UPDATE`, id).Scan(&roles); err != nil {
 		return noRows(err)
 	}
 	if contains(roles, RoleOwner) && !contains(in.Roles, RoleOwner) {
@@ -206,7 +206,7 @@ func (s *Store) updateStaff(ctx context.Context, id int64, in *staffInput, a act
 	if _, err := tx.Exec(ctx, `UPDATE public.users SET name = $2, updated_at = now() WHERE id = $1`, id, in.Name); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE mobile.staff SET roles = $2, phone = $3, updated_at = now() WHERE user_id = $1`, id, in.Roles, in.Phone); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE staff SET roles = $2, phone = $3, updated_at = now() WHERE user_id = $1`, id, in.Roles, in.Phone); err != nil {
 		return err
 	}
 	if err := setBranches(ctx, tx, id, in.BranchIDs); err != nil {
@@ -238,7 +238,7 @@ func (s *Store) setStaffActive(ctx context.Context, id int64, active bool, a act
 	}
 	defer tx.Rollback(ctx)
 	var roles []string
-	if err := tx.QueryRow(ctx, `SELECT roles FROM mobile.staff WHERE user_id = $1 FOR UPDATE`, id).Scan(&roles); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT roles FROM staff WHERE user_id = $1 FOR UPDATE`, id).Scan(&roles); err != nil {
 		return noRows(err)
 	}
 	if !active {
@@ -253,7 +253,7 @@ func (s *Store) setStaffActive(ctx context.Context, id int64, active bool, a act
 		}
 		var upcoming int
 		if err := tx.QueryRow(ctx, `
-			SELECT count(*) FROM mobile.sessions WHERE therapist_id = $1
+			SELECT count(*) FROM sessions WHERE therapist_id = $1
 			  AND status IN ('awaiting_confirmation','scheduled','arrived','running') AND end_at > now()
 		`, id).Scan(&upcoming); err != nil {
 			return err
@@ -261,11 +261,11 @@ func (s *Store) setStaffActive(ctx context.Context, id int64, active bool, a act
 		if upcoming > 0 {
 			return &errUser{"is_active", "Masih ada " + strconv.Itoa(upcoming) + " sesi mendatang. Pindahkan dulu ke terapis lain."}
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM mobile.api_tokens WHERE user_id = $1`, id); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM api_tokens WHERE user_id = $1`, id); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE mobile.staff SET is_active = $2, updated_at = now() WHERE user_id = $1`, id, active); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE staff SET is_active = $2, updated_at = now() WHERE user_id = $1`, id, active); err != nil {
 		return err
 	}
 	action := "staff.activate"
@@ -285,7 +285,7 @@ func (s *Store) resetPasswordOf(ctx context.Context, id int64, a actor) (string,
 	}
 	defer tx.Rollback(ctx)
 	var exists bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mobile.staff WHERE user_id = $1)`, id).Scan(&exists); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff WHERE user_id = $1)`, id).Scan(&exists); err != nil {
 		return "", err
 	}
 	if !exists {
@@ -302,7 +302,7 @@ func (s *Store) resetPasswordOf(ctx context.Context, id int64, a actor) (string,
 }
 
 func (s *Store) revokeTokens(ctx context.Context, id int64, a actor) error {
-	if _, err := s.pool.Exec(ctx, `DELETE FROM mobile.api_tokens WHERE user_id = $1`, id); err != nil {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM api_tokens WHERE user_id = $1`, id); err != nil {
 		return err
 	}
 	return audit(ctx, s.pool, a, "staff.revoke_tokens", "staff", strconv.FormatInt(id, 10), nil)
@@ -320,7 +320,7 @@ type BranchDetail struct {
 func (s *Store) branchDetail(ctx context.Context, id string) (*BranchDetail, error) {
 	var b BranchDetail
 	var raw []byte
-	err := s.pool.QueryRow(ctx, `SELECT id, name, address, opening_hours, wa_number FROM mobile.branches WHERE id = $1`, id).
+	err := s.pool.QueryRow(ctx, `SELECT id, name, address, opening_hours, wa_number FROM branches WHERE id = $1`, id).
 		Scan(&b.ID, &b.Name, &b.Address, &raw, &b.WANumber)
 	if err != nil {
 		return nil, noRows(err)
@@ -338,7 +338,7 @@ func (s *Store) updateBranch(ctx context.Context, id string, name, address strin
 		return err
 	}
 	tag, err := s.pool.Exec(ctx, `
-		UPDATE mobile.branches SET name = $2, address = $3, opening_hours = $4, wa_number = $5 WHERE id = $1
+		UPDATE branches SET name = $2, address = $3, opening_hours = $4, wa_number = $5 WHERE id = $1
 	`, id, name, address, string(hj), wa)
 	if err != nil {
 		return err
@@ -354,13 +354,13 @@ func (s *Store) saveRoom(ctx context.Context, branchID string, roomID *string, n
 	var err error
 	if roomID == nil {
 		err = s.pool.QueryRow(ctx, `
-			INSERT INTO mobile.rooms (branch_id, name, capacity, sort_order)
-			VALUES ($1, $2, $3, (SELECT coalesce(max(sort_order), 0) + 1 FROM mobile.rooms WHERE branch_id = $1))
+			INSERT INTO rooms (branch_id, name, capacity, sort_order)
+			VALUES ($1, $2, $3, (SELECT coalesce(max(sort_order), 0) + 1 FROM rooms WHERE branch_id = $1))
 			RETURNING id::text
 		`, branchID, name, capacity).Scan(&id)
 	} else {
 		err = s.pool.QueryRow(ctx, `
-			UPDATE mobile.rooms SET name = $3, capacity = $4, is_active = $5 WHERE id = $1 AND branch_id = $2 RETURNING id::text
+			UPDATE rooms SET name = $3, capacity = $4, is_active = $5 WHERE id = $1 AND branch_id = $2 RETURNING id::text
 		`, *roomID, branchID, name, capacity, active).Scan(&id)
 	}
 	if pgConstraint(err) != "" {

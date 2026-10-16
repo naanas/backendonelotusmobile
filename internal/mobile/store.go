@@ -42,7 +42,6 @@ func noRows(err error) error {
 type loginRow struct {
 	UserID       int64
 	PasswordHash string
-	UserStatus   *string
 	StaffActive  bool
 	LockedUntil  *time.Time
 }
@@ -50,11 +49,11 @@ type loginRow struct {
 func (s *Store) loginRow(ctx context.Context, username string) (*loginRow, error) {
 	var r loginRow
 	err := s.pool.QueryRow(ctx, `
-		SELECT u.id, u.password, u.status, st.is_active, st.locked_until
+		SELECT u.id, u.password, st.is_active, st.locked_until
 		FROM public.users u
-		JOIN mobile.staff st ON st.user_id = u.id
-		WHERE lower(u.username) = lower($1) AND u.deleted_at IS NULL
-	`, username).Scan(&r.UserID, &r.PasswordHash, &r.UserStatus, &r.StaffActive, &r.LockedUntil)
+		JOIN staff st ON st.user_id = u.id
+		WHERE lower(u.username) = lower($1)
+	`, username).Scan(&r.UserID, &r.PasswordHash, &r.StaffActive, &r.LockedUntil)
 	if err != nil {
 		return nil, noRows(err)
 	}
@@ -64,7 +63,7 @@ func (s *Store) loginRow(ctx context.Context, username string) (*loginRow, error
 // recordFailedLogin menaikkan hitungan gagal; mengunci akun bila mencapai [maxAttempts].
 func (s *Store) recordFailedLogin(ctx context.Context, userID int64, maxAttempts int, lockFor time.Duration) error {
 	_, err := s.pool.Exec(ctx, `
-		UPDATE mobile.staff SET
+		UPDATE staff SET
 			failed_logins = CASE WHEN failed_logins + 1 >= $2 THEN 0 ELSE failed_logins + 1 END,
 			locked_until  = CASE WHEN failed_logins + 1 >= $2 THEN now() + $3::interval ELSE locked_until END
 		WHERE user_id = $1
@@ -73,7 +72,7 @@ func (s *Store) recordFailedLogin(ctx context.Context, userID int64, maxAttempts
 }
 
 func (s *Store) resetFailedLogins(ctx context.Context, userID int64) error {
-	_, err := s.pool.Exec(ctx, `UPDATE mobile.staff SET failed_logins = 0, locked_until = NULL, last_login_at = now() WHERE user_id = $1`, userID)
+	_, err := s.pool.Exec(ctx, `UPDATE staff SET failed_logins = 0, locked_until = NULL, last_login_at = now() WHERE user_id = $1`, userID)
 	return err
 }
 
@@ -84,13 +83,13 @@ func (s *Store) createToken(ctx context.Context, userID int64, token, device str
 		expires = &t
 	}
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO mobile.api_tokens (user_id, token_hash, device_name, expires_at) VALUES ($1, $2, $3, $4)
+		INSERT INTO api_tokens (user_id, token_hash, device_name, expires_at) VALUES ($1, $2, $3, $4)
 	`, userID, hashToken(token), device, expires)
 	return err
 }
 
 func (s *Store) deleteToken(ctx context.Context, token string) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM mobile.api_tokens WHERE token_hash = $1`, hashToken(token))
+	_, err := s.pool.Exec(ctx, `DELETE FROM api_tokens WHERE token_hash = $1`, hashToken(token))
 	return err
 }
 
@@ -98,12 +97,12 @@ func (s *Store) deleteToken(ctx context.Context, token string) error {
 func (s *Store) userByToken(ctx context.Context, token string) (*StaffUser, error) {
 	var userID int64
 	err := s.pool.QueryRow(ctx, `
-		UPDATE mobile.api_tokens t SET last_used_at = now()
-		FROM mobile.staff st, public.users u
+		UPDATE api_tokens t SET last_used_at = now()
+		FROM staff st, public.users u
 		WHERE t.token_hash = $1
 		  AND (t.expires_at IS NULL OR t.expires_at > now())
 		  AND st.user_id = t.user_id AND st.is_active
-		  AND u.id = t.user_id AND u.deleted_at IS NULL
+		  AND u.id = t.user_id
 		RETURNING t.user_id
 	`, hashToken(token)).Scan(&userID)
 	if err != nil {
@@ -116,7 +115,7 @@ func (s *Store) staffUser(ctx context.Context, userID int64) (*StaffUser, error)
 	u := StaffUser{ID: strconv.FormatInt(userID, 10), Branches: []Branch{}}
 	err := s.pool.QueryRow(ctx, `
 		SELECT u.username, u.name, st.roles, st.must_change_password
-		FROM public.users u JOIN mobile.staff st ON st.user_id = u.id
+		FROM public.users u JOIN staff st ON st.user_id = u.id
 		WHERE u.id = $1
 	`, userID).Scan(&u.Username, &u.Name, &u.Roles, &u.MustChangePassword)
 	if err != nil {
@@ -124,7 +123,7 @@ func (s *Store) staffUser(ctx context.Context, userID int64) (*StaffUser, error)
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT b.id, b.name, b.address
-		FROM mobile.staff_branches sb JOIN mobile.branches b ON b.id = sb.branch_id
+		FROM staff_branches sb JOIN branches b ON b.id = sb.branch_id
 		WHERE sb.user_id = $1 AND b.is_active ORDER BY b.name
 	`, userID)
 	if err != nil {
@@ -158,10 +157,10 @@ func (s *Store) setPassword(ctx context.Context, userID int64, hash, keepToken s
 	if _, err := tx.Exec(ctx, `UPDATE public.users SET password = $2, updated_at = now() WHERE id = $1`, userID, hash); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE mobile.staff SET must_change_password = false, updated_at = now() WHERE user_id = $1`, userID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE staff SET must_change_password = false, updated_at = now() WHERE user_id = $1`, userID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM mobile.api_tokens WHERE user_id = $1 AND token_hash <> $2`, userID, hashToken(keepToken)); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM api_tokens WHERE user_id = $1 AND token_hash <> $2`, userID, hashToken(keepToken)); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -169,8 +168,8 @@ func (s *Store) setPassword(ctx context.Context, userID int64, hash, keepToken s
 
 func (s *Store) createPasswordResetRequest(ctx context.Context, username string, note *string) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO mobile.password_reset_requests (username, user_id, note)
-		VALUES ($1, (SELECT id FROM public.users WHERE lower(username) = lower($1) AND deleted_at IS NULL LIMIT 1), $2)
+		INSERT INTO password_reset_requests (username, user_id, note)
+		VALUES ($1, (SELECT id FROM public.users WHERE lower(username) = lower($1) LIMIT 1), $2)
 	`, username, note)
 	return err
 }
@@ -182,12 +181,12 @@ const sessionSelect = `
 	       s.service_id::text, sv.name, s.branch_id, s.start_at, s.duration_min, s.status, s.room,
 	       s.home_visit, s.note, s.arrived_at, s.started_at, s.ended_at, s.source, s.needs_action,
 	       NOT EXISTS (SELECT 1 FROM public.perawatan pr WHERE pr.data_pasien_id = s.patient_id AND pr.deleted_at IS NULL)
-	       AND NOT EXISTS (SELECT 1 FROM mobile.sessions o WHERE o.patient_id = s.patient_id AND o.start_at < s.start_at
+	       AND NOT EXISTS (SELECT 1 FROM sessions o WHERE o.patient_id = s.patient_id AND o.start_at < s.start_at
 	                       AND o.status IN ('done','unpaid','paid'))
-	FROM mobile.sessions s
+	FROM sessions s
 	JOIN public.data_pasiens p ON p.id = s.patient_id
 	JOIN public.users tu ON tu.id = s.therapist_id
-	JOIN mobile.services sv ON sv.id = s.service_id
+	JOIN services sv ON sv.id = s.service_id
 `
 
 func scanSession(row pgx.Row) (*Session, error) {
@@ -242,7 +241,7 @@ func (s *Store) session(ctx context.Context, id string) (*Session, error) {
 
 func (s *Store) createRescheduleRequest(ctx context.Context, sessionID string, by int64, reason string, proposal *string, at time.Time) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO mobile.reschedule_requests (session_id, requested_by, reason, proposal, requested_at)
+		INSERT INTO reschedule_requests (session_id, requested_by, reason, proposal, requested_at)
 		VALUES ($1, $2, $3, $4, $5)
 	`, sessionID, by, reason, proposal, at)
 	return err
@@ -252,7 +251,7 @@ func (s *Store) createRescheduleRequest(ctx context.Context, sessionID string, b
 func (s *Store) hasHomeVisitWith(ctx context.Context, therapistID, patientID int64) (bool, error) {
 	var ok bool
 	err := s.pool.QueryRow(ctx, `
-		SELECT EXISTS (SELECT 1 FROM mobile.sessions
+		SELECT EXISTS (SELECT 1 FROM sessions
 			WHERE therapist_id = $1 AND patient_id = $2 AND home_visit IS NOT NULL
 			  AND status IN ('scheduled','arrived','running')
 			  AND start_at::date = (now() AT TIME ZONE 'Asia/Jakarta')::date)
@@ -267,14 +266,14 @@ const patientSelect = `
 	       p.hobi, p.tb::float8, p.bb::float8, n.medical_alert,
 	       pk.name, pk.remaining, pk.total, pk.expires_at,
 	       GREATEST(
-	         (SELECT max(ses.start_at) FROM mobile.sessions ses WHERE ses.patient_id = p.id AND ses.status IN ('done','unpaid','paid')),
-	         (SELECT max(pr.created_at) AT TIME ZONE 'Asia/Jakarta' FROM public.perawatan pr WHERE pr.data_pasien_id = p.id AND pr.deleted_at IS NULL)
+	         (SELECT max(ses.start_at) FROM sessions ses WHERE ses.patient_id = p.id AND ses.status IN ('done','unpaid','paid')),
+	         (SELECT max(pr.created_at) AT TIME ZONE 'UTC' FROM public.perawatan pr WHERE pr.data_pasien_id = p.id AND pr.deleted_at IS NULL)
 	       ),
-	       p.deleted_at AT TIME ZONE 'Asia/Jakarta'
+	       p.deleted_at AT TIME ZONE 'UTC'
 	FROM public.data_pasiens p
-	LEFT JOIN mobile.patient_notes n ON n.patient_id = p.id
+	LEFT JOIN patient_notes n ON n.patient_id = p.id
 	LEFT JOIN LATERAL (
-	  SELECT name, remaining, total, expires_at FROM mobile.patient_packages
+	  SELECT name, remaining, total, expires_at FROM patient_packages
 	  WHERE patient_id = p.id AND remaining > 0 AND (expires_at IS NULL OR expires_at > now())
 	  ORDER BY expires_at NULLS LAST, created_at LIMIT 1
 	) pk ON true
@@ -348,20 +347,20 @@ func (s *Store) searchPatients(ctx context.Context, q string, mineOf *int64, f p
 		where[0] = "p.deleted_at IS NOT NULL"
 	}
 	if f.HasPackage {
-		where = append(where, `EXISTS (SELECT 1 FROM mobile.patient_packages pp WHERE pp.patient_id = p.id
+		where = append(where, `EXISTS (SELECT 1 FROM patient_packages pp WHERE pp.patient_id = p.id
 			AND pp.remaining > 0 AND (pp.expires_at IS NULL OR pp.expires_at > now()))`)
 	}
 	if f.Unpaid {
-		where = append(where, `EXISTS (SELECT 1 FROM mobile.invoices iv WHERE iv.patient_id = p.id
+		where = append(where, `EXISTS (SELECT 1 FROM invoices iv WHERE iv.patient_id = p.id
 			AND iv.status IN ('unpaid','pending','pending_verify','partial'))`)
 	}
 	if f.Away {
 		// Pernah datang, tapi kunjungan terakhir (sesi baru maupun catatan lama) lebih dari 30 hari lalu.
 		where = append(where, `GREATEST(
-			(SELECT max(ses.start_at) FROM mobile.sessions ses WHERE ses.patient_id = p.id AND ses.status IN ('done','unpaid','paid')),
-			(SELECT max(pr.created_at) AT TIME ZONE 'Asia/Jakarta' FROM public.perawatan pr WHERE pr.data_pasien_id = p.id AND pr.deleted_at IS NULL)
+			(SELECT max(ses.start_at) FROM sessions ses WHERE ses.patient_id = p.id AND ses.status IN ('done','unpaid','paid')),
+			(SELECT max(pr.created_at) AT TIME ZONE 'UTC' FROM public.perawatan pr WHERE pr.data_pasien_id = p.id AND pr.deleted_at IS NULL)
 		) < now() - interval '30 days'
-		AND NOT EXISTS (SELECT 1 FROM mobile.sessions up WHERE up.patient_id = p.id
+		AND NOT EXISTS (SELECT 1 FROM sessions up WHERE up.patient_id = p.id
 			AND up.status IN ('awaiting_confirmation','scheduled','arrived','running'))`)
 	}
 	args := []any{}
@@ -381,7 +380,7 @@ func (s *Store) searchPatients(ctx context.Context, q string, mineOf *int64, f p
 		}
 	}
 	if mineOf != nil {
-		where = append(where, "EXISTS (SELECT 1 FROM mobile.sessions ms WHERE ms.patient_id = p.id AND ms.therapist_id = "+arg(*mineOf)+")")
+		where = append(where, "EXISTS (SELECT 1 FROM sessions ms WHERE ms.patient_id = p.id AND ms.therapist_id = "+arg(*mineOf)+")")
 	}
 	cond := strings.Join(where, " AND ")
 
@@ -461,7 +460,7 @@ const recordSelect = `
 	       injury_duration, injury_duration_unit, treated_areas, calming_areas, pain_before, pain_after,
 	       analysis, analysis_tags, treatments, treatment_note, conclusion, conclusion_tags, attachments,
 	       version, updated_at
-	FROM mobile.session_records
+	FROM session_records
 `
 
 func scanRecord(row pgx.Row) (*SessionRecord, error) {
@@ -492,7 +491,7 @@ func (s *Store) recordForSession(ctx context.Context, sessionID string) (*Sessio
 
 func (s *Store) recordHistory(ctx context.Context, patientID int64, page, perPage int) ([]SessionRecord, int, error) {
 	var total int
-	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM mobile.session_records WHERE patient_id = $1`, patientID).Scan(&total); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM session_records WHERE patient_id = $1`, patientID).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	rows, err := s.pool.Query(ctx, recordSelect+` WHERE patient_id = $1 ORDER BY created_at DESC, id LIMIT $2 OFFSET $3`,
@@ -554,12 +553,12 @@ func (s *Store) upsertRecord(ctx context.Context, id string, therapistID int64, 
 		return nil, err
 	}
 	var patientID int64
-	if err := tx.QueryRow(ctx, `SELECT patient_id FROM mobile.sessions WHERE id = $1`, in.SessionID).Scan(&patientID); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT patient_id FROM sessions WHERE id = $1`, in.SessionID).Scan(&patientID); err != nil {
 		return nil, noRows(err)
 	}
 
 	_, err = tx.Exec(ctx, `
-		INSERT INTO mobile.session_records (
+		INSERT INTO session_records (
 			id, session_id, patient_id, therapist_id, complaint, cause, cause_note, injury_duration,
 			injury_duration_unit, treated_areas, calming_areas, pain_before, pain_after, analysis, analysis_tags,
 			treatments, treatment_note, conclusion, conclusion_tags, attachments, version)
@@ -573,7 +572,7 @@ func (s *Store) upsertRecord(ctx context.Context, id string, therapistID int64, 
 			treatments = EXCLUDED.treatments, treatment_note = EXCLUDED.treatment_note,
 			conclusion = EXCLUDED.conclusion, conclusion_tags = EXCLUDED.conclusion_tags,
 			attachments = EXCLUDED.attachments,
-			version = mobile.session_records.version + 1, updated_at = now()
+			version = session_records.version + 1, updated_at = now()
 	`, id, in.SessionID, patientID, therapistID, in.Complaint, in.Cause, in.CauseNote, in.InjuryDuration,
 		in.InjuryDurationUnit, nonNil(in.TreatedAreas), nonNil(in.CalmingAreas), in.PainBefore, in.PainAfter,
 		in.Analysis, nonNil(in.AnalysisTags), nonNil(in.Treatments), in.TreatmentNote, in.Conclusion,
@@ -599,7 +598,7 @@ func nonNil[T any](v []T) []T {
 
 func (s *Store) services(ctx context.Context, branchID string) ([]Service, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id::text, name, duration_min, price FROM mobile.services
+		SELECT id::text, name, duration_min, price FROM services
 		WHERE is_active AND (branch_id IS NULL OR branch_id = $1)
 		ORDER BY sort_order, name
 	`, branchID)
@@ -626,7 +625,7 @@ func (s *Store) invoiceForSession(ctx context.Context, sessionID string) (*Invoi
 	var items, adj []byte
 	err := s.pool.QueryRow(ctx, `
 		SELECT id::text, session_id::text, patient_id::text, items, adjustments, status, total, paid_amount, paid_at
-		FROM mobile.invoices WHERE session_id = $1
+		FROM invoices WHERE session_id = $1
 	`, sessionID).Scan(&inv.ID, &inv.SessionID, &inv.PatientID, &items, &adj, &inv.Status, &inv.Total, &inv.PaidAmount, &inv.PaidAt)
 	if err != nil {
 		return nil, noRows(err)

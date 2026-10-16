@@ -70,9 +70,9 @@ type PatientAccount struct {
 
 func (s *Store) otpStatus(ctx context.Context, phone string) (lockedUntil *time.Time, last *time.Time, lastHour int, err error) {
 	err = s.pool.QueryRow(ctx, `
-		SELECT (SELECT locked_until FROM mobile.patient_otp_locks WHERE phone = $1 AND locked_until > now()),
-		       (SELECT max(created_at) FROM mobile.patient_otps WHERE phone = $1),
-		       (SELECT count(*) FROM mobile.patient_otps WHERE phone = $1 AND created_at > now() - interval '1 hour')
+		SELECT (SELECT locked_until FROM patient_otp_locks WHERE phone = $1 AND locked_until > now()),
+		       (SELECT max(created_at) FROM patient_otps WHERE phone = $1),
+		       (SELECT count(*) FROM patient_otps WHERE phone = $1 AND created_at > now() - interval '1 hour')
 	`, phone).Scan(&lockedUntil, &last, &lastHour)
 	return
 }
@@ -88,11 +88,11 @@ func (s *Store) createOTP(ctx context.Context, phone, code string) error {
 	}
 	defer tx.Rollback(ctx)
 	// Kode lama tidak berlaku lagi begitu kode baru dikirim.
-	if _, err := tx.Exec(ctx, `UPDATE mobile.patient_otps SET consumed_at = now() WHERE phone = $1 AND consumed_at IS NULL`, phone); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE patient_otps SET consumed_at = now() WHERE phone = $1 AND consumed_at IS NULL`, phone); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO mobile.patient_otps (phone, code_hash, expires_at) VALUES ($1, $2, now() + $3::interval)
+		INSERT INTO patient_otps (phone, code_hash, expires_at) VALUES ($1, $2, now() + $3::interval)
 	`, phone, string(hash), fmt.Sprintf("%d seconds", int(otpTTL.Seconds()))); err != nil {
 		return err
 	}
@@ -114,7 +114,7 @@ func (s *Store) consumeOTP(ctx context.Context, phone, code string) error {
 	defer tx.Rollback(ctx)
 	var locked bool
 	if err := tx.QueryRow(ctx, `
-		SELECT EXISTS (SELECT 1 FROM mobile.patient_otp_locks WHERE phone = $1 AND locked_until > now())
+		SELECT EXISTS (SELECT 1 FROM patient_otp_locks WHERE phone = $1 AND locked_until > now())
 	`, phone).Scan(&locked); err != nil {
 		return err
 	}
@@ -125,7 +125,7 @@ func (s *Store) consumeOTP(ctx context.Context, phone, code string) error {
 	var hash string
 	var expires time.Time
 	err = tx.QueryRow(ctx, `
-		SELECT id, code_hash, expires_at FROM mobile.patient_otps
+		SELECT id, code_hash, expires_at FROM patient_otps
 		WHERE phone = $1 AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1 FOR UPDATE
 	`, phone).Scan(&id, &hash, &expires)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -140,25 +140,25 @@ func (s *Store) consumeOTP(ctx context.Context, phone, code string) error {
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(phone+":"+code)) != nil {
 		var failures int
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO mobile.patient_otp_locks (phone, failures) VALUES ($1, 1)
+			INSERT INTO patient_otp_locks (phone, failures) VALUES ($1, 1)
 			ON CONFLICT (phone) DO UPDATE SET failures = CASE
-				WHEN mobile.patient_otp_locks.locked_until IS NOT NULL THEN 1
-				ELSE mobile.patient_otp_locks.failures + 1 END, locked_until = NULL
+				WHEN patient_otp_locks.locked_until IS NOT NULL THEN 1
+				ELSE patient_otp_locks.failures + 1 END, locked_until = NULL
 			RETURNING failures
 		`, phone).Scan(&failures); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE mobile.patient_otps SET attempts = attempts + 1 WHERE id = $1`, id); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE patient_otps SET attempts = attempts + 1 WHERE id = $1`, id); err != nil {
 			return err
 		}
 		result := error(errOTPInvalid)
 		if failures >= otpMaxFailures {
 			if _, err := tx.Exec(ctx, `
-				UPDATE mobile.patient_otp_locks SET locked_until = now() + $2::interval WHERE phone = $1
+				UPDATE patient_otp_locks SET locked_until = now() + $2::interval WHERE phone = $1
 			`, phone, fmt.Sprintf("%d seconds", int(otpLockDuration.Seconds()))); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `UPDATE mobile.patient_otps SET consumed_at = now() WHERE id = $1`, id); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE patient_otps SET consumed_at = now() WHERE id = $1`, id); err != nil {
 				return err
 			}
 			result = errOTPLocked
@@ -168,10 +168,10 @@ func (s *Store) consumeOTP(ctx context.Context, phone, code string) error {
 		}
 		return result
 	}
-	if _, err := tx.Exec(ctx, `UPDATE mobile.patient_otps SET consumed_at = now() WHERE id = $1`, id); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE patient_otps SET consumed_at = now() WHERE id = $1`, id); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM mobile.patient_otp_locks WHERE phone = $1`, phone); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM patient_otp_locks WHERE phone = $1`, phone); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -181,7 +181,7 @@ func (s *Store) consumeOTP(ctx context.Context, phone, code string) error {
 func (s *Store) loginPatient(ctx context.Context, phone, token, device string) (string, error) {
 	var id string
 	err := s.pool.QueryRow(ctx, `
-		INSERT INTO mobile.patient_accounts (phone, last_login_at) VALUES ($1, now())
+		INSERT INTO patient_accounts (phone, last_login_at) VALUES ($1, now())
 		ON CONFLICT (phone) DO UPDATE SET last_login_at = now(), updated_at = now()
 		RETURNING id::text
 	`, phone).Scan(&id)
@@ -189,7 +189,7 @@ func (s *Store) loginPatient(ctx context.Context, phone, token, device string) (
 		return "", err
 	}
 	_, err = s.pool.Exec(ctx, `
-		INSERT INTO mobile.patient_tokens (account_id, token_hash, device_name, expires_at)
+		INSERT INTO patient_tokens (account_id, token_hash, device_name, expires_at)
 		VALUES ($1, $2, $3, now() + $4::interval)
 	`, id, hashToken(token), device, fmt.Sprintf("%d days", patientTokenDays))
 	return id, err
@@ -198,8 +198,8 @@ func (s *Store) loginPatient(ctx context.Context, phone, token, device string) (
 func (s *Store) patientAccountByToken(ctx context.Context, token string) (string, error) {
 	var id string
 	err := s.pool.QueryRow(ctx, `
-		UPDATE mobile.patient_tokens t SET last_used_at = now()
-		FROM mobile.patient_accounts a
+		UPDATE patient_tokens t SET last_used_at = now()
+		FROM patient_accounts a
 		WHERE t.token_hash = $1 AND (t.expires_at IS NULL OR t.expires_at > now())
 		  AND a.id = t.account_id AND a.deletion_requested_at IS NULL
 		RETURNING t.account_id::text
@@ -213,7 +213,7 @@ func (s *Store) patientAccount(ctx context.Context, id, policyVersion string) (*
 	err := s.pool.QueryRow(ctx, `
 		SELECT phone, patient_id, link_failures, consent_health_at, consent_reminder_at, consent_promo, policy_version,
 		       deletion_requested_at
-		FROM mobile.patient_accounts WHERE id = $1
+		FROM patient_accounts WHERE id = $1
 	`, id).Scan(&a.Phone, &a.patientID, &a.linkFailures, &health, &reminder, &a.Consent.Promo, &a.Consent.PolicyVersion, &a.deletionAt)
 	if err != nil {
 		return nil, noRows(err)
@@ -263,8 +263,8 @@ func maskName(name string) string {
 func (s *Store) linkCandidates(ctx context.Context, phone string) ([]LinkCandidate, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT p.id::text, p.nama FROM public.data_pasiens p
-		WHERE p.deleted_at IS NULL AND mobile.normalize_phone(p.tlp) = $1
-		  AND NOT EXISTS (SELECT 1 FROM mobile.patient_accounts a WHERE a.patient_id = p.id)
+		WHERE p.deleted_at IS NULL AND normalize_phone(p.tlp) = $1
+		  AND NOT EXISTS (SELECT 1 FROM patient_accounts a WHERE a.patient_id = p.id)
 		ORDER BY p.nomor
 	`, phone)
 	if err != nil {
@@ -290,7 +290,7 @@ func (s *Store) linkPatient(ctx context.Context, accountID, phone string, patien
 	var failures int
 	var linked *int64
 	if err := tx.QueryRow(ctx, `
-		SELECT link_failures, patient_id FROM mobile.patient_accounts WHERE id = $1 FOR UPDATE
+		SELECT link_failures, patient_id FROM patient_accounts WHERE id = $1 FOR UPDATE
 	`, accountID).Scan(&failures, &linked); err != nil {
 		return noRows(err)
 	}
@@ -303,13 +303,13 @@ func (s *Store) linkPatient(ctx context.Context, accountID, phone string, patien
 	var match int64
 	err = tx.QueryRow(ctx, `
 		SELECT p.id FROM public.data_pasiens p
-		WHERE p.deleted_at IS NULL AND mobile.normalize_phone(p.tlp) = $1 AND p.ttl = $2
+		WHERE p.deleted_at IS NULL AND normalize_phone(p.tlp) = $1 AND p.ttl = $2
 		  AND ($3::bigint IS NULL OR p.id = $3)
-		  AND NOT EXISTS (SELECT 1 FROM mobile.patient_accounts a WHERE a.patient_id = p.id)
+		  AND NOT EXISTS (SELECT 1 FROM patient_accounts a WHERE a.patient_id = p.id)
 		ORDER BY p.nomor LIMIT 1
 	`, phone, birth, patientID).Scan(&match)
 	if errors.Is(err, pgx.ErrNoRows) {
-		if _, err := tx.Exec(ctx, `UPDATE mobile.patient_accounts SET link_failures = link_failures + 1 WHERE id = $1`, accountID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE patient_accounts SET link_failures = link_failures + 1 WHERE id = $1`, accountID); err != nil {
 			return err
 		}
 		if err := tx.Commit(ctx); err != nil {
@@ -323,7 +323,7 @@ func (s *Store) linkPatient(ctx context.Context, accountID, phone string, patien
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE mobile.patient_accounts SET patient_id = $2, updated_at = now() WHERE id = $1`, accountID, match); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE patient_accounts SET patient_id = $2, updated_at = now() WHERE id = $1`, accountID, match); err != nil {
 		if pgConstraint(err) != "" {
 			return &errUser{"patient_id", "Data ini sudah terhubung ke akun lain. Hubungi klinik."}
 		}
@@ -337,7 +337,7 @@ func (s *Store) linkPatient(ctx context.Context, accountID, phone string, patien
 
 func (s *Store) attachPatient(ctx context.Context, accountID string, patientID int64) error {
 	_, err := s.pool.Exec(ctx, `
-		UPDATE mobile.patient_accounts SET patient_id = $2, updated_at = now() WHERE id = $1 AND patient_id IS NULL
+		UPDATE patient_accounts SET patient_id = $2, updated_at = now() WHERE id = $1 AND patient_id IS NULL
 	`, accountID, patientID)
 	return err
 }
@@ -349,7 +349,7 @@ func (s *Store) saveConsent(ctx context.Context, a *PatientAccount, promo bool, 
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `
-		UPDATE mobile.patient_accounts SET consent_health_at = now(), consent_reminder_at = now(),
+		UPDATE patient_accounts SET consent_health_at = now(), consent_reminder_at = now(),
 			consent_promo = $2, policy_version = $3, updated_at = now()
 		WHERE id = $1
 	`, a.ID, promo, version); err != nil {
@@ -357,8 +357,8 @@ func (s *Store) saveConsent(ctx context.Context, a *PatientAccount, promo bool, 
 	}
 	if a.patientID != nil {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO mobile.patient_notes (patient_id, health_consent_at) VALUES ($1, now())
-			ON CONFLICT (patient_id) DO UPDATE SET health_consent_at = coalesce(mobile.patient_notes.health_consent_at, now())
+			INSERT INTO patient_notes (patient_id, health_consent_at) VALUES ($1, now())
+			ON CONFLICT (patient_id) DO UPDATE SET health_consent_at = coalesce(patient_notes.health_consent_at, now())
 		`, *a.patientID); err != nil {
 			return err
 		}
@@ -391,10 +391,10 @@ func (s *Store) patientSessions(ctx context.Context, patientID int64, upcoming b
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT s.id::text, sv.name, u.name, b.id, b.name, b.address, s.start_at, s.duration_min, s.status, s.home_visit
-		FROM mobile.sessions s
-		JOIN mobile.services sv ON sv.id = s.service_id
+		FROM sessions s
+		JOIN services sv ON sv.id = s.service_id
 		JOIN public.users u ON u.id = s.therapist_id
-		JOIN mobile.branches b ON b.id = s.branch_id
+		JOIN branches b ON b.id = s.branch_id
 		WHERE s.patient_id = $1 AND `+cond+` ORDER BY `+order+` LIMIT 50
 	`, patientID)
 	if err != nil {
@@ -418,11 +418,11 @@ func (s *Store) requestDeletion(ctx context.Context, accountID string) error {
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `
-		UPDATE mobile.patient_accounts SET deletion_requested_at = now(), updated_at = now() WHERE id = $1
+		UPDATE patient_accounts SET deletion_requested_at = now(), updated_at = now() WHERE id = $1
 	`, accountID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM mobile.patient_tokens WHERE account_id = $1`, accountID); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM patient_tokens WHERE account_id = $1`, accountID); err != nil {
 		return err
 	}
 	if err := audit(ctx, tx, actor{Kind: "patient", ID: accountID}, "patient_account.deletion_request", "patient_account", accountID, nil); err != nil {
@@ -721,7 +721,7 @@ func (h *Handler) patientSessionList(c *gin.Context) {
 
 // POST /v1/pasien/logout
 func (h *Handler) patientLogout(c *gin.Context) {
-	if _, err := h.store.pool.Exec(c.Request.Context(), `DELETE FROM mobile.patient_tokens WHERE token_hash = $1`,
+	if _, err := h.store.pool.Exec(c.Request.Context(), `DELETE FROM patient_tokens WHERE token_hash = $1`,
 		hashToken(c.GetString(patientTokenKey))); err != nil {
 		serverError(c, err)
 		return

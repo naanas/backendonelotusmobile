@@ -9,16 +9,16 @@ import (
 )
 
 type Repository struct {
-	pool   *pgxpool.Pool
-	schema string
+	pool *pgxpool.Pool
 }
 
-func New(pool *pgxpool.Pool, schema string) *Repository {
-	return &Repository{pool: pool, schema: schema}
+func New(pool *pgxpool.Pool) *Repository {
+	return &Repository{pool: pool}
 }
 
+// tbl: tabel website company profile ada di schema public dengan awalan web_ (mis. web_services).
 func (r *Repository) tbl(name string) string {
-	return fmt.Sprintf("%s.%s", r.schema, name)
+	return "public.web_" + name
 }
 
 func (r *Repository) GetSettings(ctx context.Context) (models.SiteSettings, error) {

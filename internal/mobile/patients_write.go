@@ -46,7 +46,7 @@ var (
 	phoneRe = regexp.MustCompile(`^(\+?62|0)8\d+$`)
 )
 
-// normalizePhone → 62xxxxxxxxx; sama dengan mobile.normalize_phone() di database.
+// normalizePhone → 62xxxxxxxxx; sama dengan normalize_phone() di database.
 func normalizePhone(raw string) string {
 	var b strings.Builder
 	for _, r := range raw {
@@ -136,10 +136,10 @@ func (e *errDuplicate) Error() string { return "duplicate patient" }
 func (s *Store) duplicates(ctx context.Context, q querier, in *patientInput, exceptID int64) ([]DuplicateCandidate, error) {
 	rows, err := q.Query(ctx, `
 		SELECT id::text, nomor, nama, ttl,
-		       CASE WHEN mobile.normalize_phone(tlp) = $1 THEN 'phone' ELSE 'name_birth_date' END
+		       CASE WHEN normalize_phone(tlp) = $1 THEN 'phone' ELSE 'name_birth_date' END
 		FROM public.data_pasiens
 		WHERE deleted_at IS NULL AND id <> $4
-		  AND (mobile.normalize_phone(tlp) = $1 OR (lower(nama) = lower($2) AND ttl = $3))
+		  AND (normalize_phone(tlp) = $1 OR (lower(nama) = lower($2) AND ttl = $3))
 		ORDER BY nomor LIMIT 5
 	`, in.phone, in.Name, in.birth, exceptID)
 	if err != nil {
@@ -178,15 +178,15 @@ func dash(s *string) string {
 
 func (s *Store) savePatientNotes(ctx context.Context, tx pgx.Tx, id int64, in *patientInput, consent bool) error {
 	_, err := tx.Exec(ctx, `
-		INSERT INTO mobile.patient_notes (patient_id, medical_alert, emergency_contact, referral_source,
+		INSERT INTO patient_notes (patient_id, medical_alert, emergency_contact, referral_source,
 			initial_complaint, home_lat, home_lng, health_consent_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8 THEN now() END, now())
 		ON CONFLICT (patient_id) DO UPDATE SET
 			medical_alert = EXCLUDED.medical_alert, emergency_contact = EXCLUDED.emergency_contact,
 			referral_source = EXCLUDED.referral_source,
-			initial_complaint = coalesce(EXCLUDED.initial_complaint, mobile.patient_notes.initial_complaint),
+			initial_complaint = coalesce(EXCLUDED.initial_complaint, patient_notes.initial_complaint),
 			home_lat = EXCLUDED.home_lat, home_lng = EXCLUDED.home_lng,
-			health_consent_at = coalesce(mobile.patient_notes.health_consent_at, EXCLUDED.health_consent_at),
+			health_consent_at = coalesce(patient_notes.health_consent_at, EXCLUDED.health_consent_at),
 			updated_at = now()
 	`, id, in.MedicalAlert, in.EmergencyContact, in.ReferralSource, in.InitialComplaint, in.HomeLat, in.HomeLng, consent)
 	return err
@@ -227,7 +227,7 @@ func (s *Store) createPatientTx(ctx context.Context, tx pgx.Tx, in *patientInput
 	err = tx.QueryRow(ctx, `
 		INSERT INTO public.data_pasiens (nomor, nama, ttl, tempat_lahir, tlp, alamat, gender, instansi, hobi, tb, bb,
 		                                 created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now() AT TIME ZONE 'Asia/Jakarta', now() AT TIME ZONE 'Asia/Jakarta')
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC')
 		RETURNING id
 	`, number, in.Name, in.birth, in.BirthPlace, in.phone0(), dash(in.Address), in.Gender, dash(in.Institution),
 		in.Hobby, in.HeightCm, in.WeightKg).Scan(&id)
@@ -279,7 +279,7 @@ func (s *Store) updatePatient(ctx context.Context, id int64, in *patientInput, a
 	}
 	_, err = tx.Exec(ctx, `
 		UPDATE public.data_pasiens SET nama = $2, ttl = $3, tempat_lahir = $4, tlp = $5, alamat = $6, gender = $7,
-			instansi = $8, hobi = $9, tb = $10, bb = $11, updated_at = now() AT TIME ZONE 'Asia/Jakarta'
+			instansi = $8, hobi = $9, tb = $10, bb = $11, updated_at = now() AT TIME ZONE 'UTC'
 		WHERE id = $1
 	`, id, in.Name, in.birth, in.BirthPlace, in.phone0(), dash(in.Address), in.Gender, dash(in.Institution),
 		in.Hobby, in.HeightCm, in.WeightKg)
@@ -305,7 +305,7 @@ func (s *Store) setPatientArchived(ctx context.Context, id int64, archive bool, 
 	if archive {
 		var upcoming int
 		if err := tx.QueryRow(ctx, `
-			SELECT count(*) FROM mobile.sessions
+			SELECT count(*) FROM sessions
 			WHERE patient_id = $1 AND status IN ('awaiting_confirmation','scheduled','arrived','running')
 		`, id).Scan(&upcoming); err != nil {
 			return err
@@ -315,7 +315,7 @@ func (s *Store) setPatientArchived(ctx context.Context, id int64, archive bool, 
 		}
 	}
 	tag, err := tx.Exec(ctx, `
-		UPDATE public.data_pasiens SET deleted_at = CASE WHEN $2 THEN now() AT TIME ZONE 'Asia/Jakarta' END
+		UPDATE public.data_pasiens SET deleted_at = CASE WHEN $2 THEN now() AT TIME ZONE 'UTC' END
 		WHERE id = $1 AND (deleted_at IS NULL) = $2
 	`, id, archive)
 	if err != nil {

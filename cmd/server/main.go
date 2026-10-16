@@ -52,12 +52,12 @@ func main() {
 	}
 	defer pool.Close()
 
-	repo := repository.New(pool, cfg.DBSchema)
+	repo := repository.New(pool)
 
 	if err := repo.Warmup(ctx); err != nil {
 		log.Fatalf("database warmup: %v", err)
 	}
-	log.Printf("connected to database (schema: %s)", cfg.DBSchema)
+	log.Printf("connected to database")
 
 	if err := bootstrapAdmin(ctx, repo, cfg); err != nil {
 		log.Printf("admin bootstrap warning: %v", err)

@@ -14,7 +14,6 @@ import (
 type Config struct {
 	Port                       string
 	DatabaseURL                string
-	DBSchema                   string
 	CORSOrigin                 string
 	AdminEmail                 string
 	AdminPassword              string
@@ -36,7 +35,6 @@ func Load() (*Config, error) {
 
 	port := env("PORT", "8080")
 	corsOrigin := env("CORS_ORIGIN", "http://localhost:3000")
-	dbSchema := env("DB_SCHEMA", "website")
 
 	dbURL, err := resolveDatabaseURL()
 	if err != nil {
@@ -46,7 +44,6 @@ func Load() (*Config, error) {
 	return &Config{
 		Port:                       port,
 		DatabaseURL:                dbURL,
-		DBSchema:                   dbSchema,
 		CORSOrigin:                 corsOrigin,
 		AdminEmail:                 env("ADMIN_EMAIL", "admin@onelotuspt.com"),
 		AdminPassword:              env("ADMIN_PASSWORD", ""),

@@ -128,7 +128,7 @@ func (h *Handler) login(c *gin.Context) {
 		invalid()
 		return
 	}
-	if !row.StaffActive || (row.UserStatus != nil && *row.UserStatus != "aktif") {
+	if !row.StaffActive {
 		abort(c, http.StatusForbidden, "account_disabled", "Akun kamu dinonaktifkan. Hubungi owner.")
 		return
 	}

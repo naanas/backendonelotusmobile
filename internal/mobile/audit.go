@@ -35,7 +35,7 @@ func audit(ctx context.Context, q execer, a actor, action, entity, entityID stri
 		return err
 	}
 	_, err = q.Exec(ctx, `
-		INSERT INTO mobile.audit_log (actor_kind, actor_id, action, entity, entity_id, data, request_ref)
+		INSERT INTO audit_log (actor_kind, actor_id, action, entity, entity_id, data, request_ref)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
 	`, a.Kind, nullIfEmpty(a.ID), action, entity, entityID, string(b), nullIfEmpty(a.Ref))
 	return err

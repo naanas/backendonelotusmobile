@@ -108,7 +108,7 @@ func (s *Store) setSessionStatus(ctx context.Context, u *StaffUser, id, to strin
 	var homeVisit []byte
 	err = tx.QueryRow(ctx, `
 		SELECT status, status_at, therapist_id::text, branch_id, home_visit
-		FROM mobile.sessions WHERE id = $1 FOR UPDATE
+		FROM sessions WHERE id = $1 FOR UPDATE
 	`, id).Scan(&cur.Status, &statusAt, &cur.TherapistID, &cur.BranchID, &homeVisit)
 	if err != nil {
 		return noRows(err)
@@ -131,7 +131,7 @@ func (s *Store) setSessionStatus(ctx context.Context, u *StaffUser, id, to strin
 	if to == "running" {
 		var other bool
 		if err := tx.QueryRow(ctx, `
-			SELECT EXISTS (SELECT 1 FROM mobile.sessions WHERE therapist_id = $1 AND status = 'running' AND id <> $2)
+			SELECT EXISTS (SELECT 1 FROM sessions WHERE therapist_id = $1 AND status = 'running' AND id <> $2)
 		`, mustID(cur.TherapistID), id).Scan(&other); err != nil {
 			return err
 		}
@@ -141,7 +141,7 @@ func (s *Store) setSessionStatus(ctx context.Context, u *StaffUser, id, to strin
 	}
 
 	_, err = tx.Exec(ctx, `
-		UPDATE mobile.sessions SET
+		UPDATE sessions SET
 			status        = $2,
 			status_at     = $3,
 			status_reason = $4,
@@ -163,9 +163,9 @@ func (s *Store) setSessionStatus(ctx context.Context, u *StaffUser, id, to strin
 	}
 	if to == "done" {
 		_, err = tx.Exec(ctx, `
-			INSERT INTO mobile.invoices (session_id, patient_id, items, total)
+			INSERT INTO invoices (session_id, patient_id, items, total)
 			SELECT s.id, s.patient_id, jsonb_build_array(jsonb_build_object('label', sv.name, 'amount', sv.price)), sv.price
-			FROM mobile.sessions s JOIN mobile.services sv ON sv.id = s.service_id
+			FROM sessions s JOIN services sv ON sv.id = s.service_id
 			WHERE s.id = $1
 			ON CONFLICT (session_id) DO NOTHING
 		`, id)

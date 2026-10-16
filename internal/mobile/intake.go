@@ -194,7 +194,7 @@ type intakeBranch struct {
 func (s *Store) branchByIntakeCode(ctx context.Context, code string) (*intakeBranch, error) {
 	var b intakeBranch
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, name, address FROM mobile.branches WHERE intake_code = $1 AND is_active
+		SELECT id, name, address FROM branches WHERE intake_code = $1 AND is_active
 	`, code).Scan(&b.ID, &b.Name, &b.Address)
 	return &b, noRows(err)
 }
@@ -209,7 +209,7 @@ func (s *Store) createIntake(ctx context.Context, branchID string, r *intakeRequ
 
 	var id string
 	var number int
-	err = tx.QueryRow(ctx, `SELECT id::text, queue_number FROM mobile.intake_submissions WHERE client_id = $1`,
+	err = tx.QueryRow(ctx, `SELECT id::text, queue_number FROM intake_submissions WHERE client_id = $1`,
 		strings.ToLower(r.ClientID)).Scan(&id, &number)
 	if err == nil {
 		return id, number, nil
@@ -222,10 +222,10 @@ func (s *Store) createIntake(ctx context.Context, branchID string, r *intakeRequ
 		return "", 0, err
 	}
 	err = tx.QueryRow(ctx, `
-		INSERT INTO mobile.intake_submissions (client_id, branch_id, queue_date, queue_number, name, birth_date, birth_place,
+		INSERT INTO intake_submissions (client_id, branch_id, queue_date, queue_number, name, birth_date, birth_place,
 			gender, phone, address, institution, hobby, height_cm, weight_kg, complaint, cause, injury_duration,
 			injury_duration_unit, health_consent_at, policy_version)
-		SELECT $1, $2, d, coalesce((SELECT max(queue_number) FROM mobile.intake_submissions
+		SELECT $1, $2, d, coalesce((SELECT max(queue_number) FROM intake_submissions
 		                             WHERE branch_id = $2 AND queue_date = d), 0) + 1,
 		       $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, now(), $17
 		FROM (SELECT (now() AT TIME ZONE 'Asia/Jakarta')::date AS d) t
@@ -242,7 +242,7 @@ func (s *Store) createIntake(ctx context.Context, branchID string, r *intakeRequ
 	}
 	for _, ph := range r.Photos {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO mobile.intake_attachments (submission_id, content_type, size_bytes, data) VALUES ($1, $2, $3, $4)
+			INSERT INTO intake_attachments (submission_id, content_type, size_bytes, data) VALUES ($1, $2, $3, $4)
 		`, id, ph.ContentType, len(ph.raw), ph.raw); err != nil {
 			return "", 0, err
 		}
@@ -256,11 +256,11 @@ func (s *Store) createIntake(ctx context.Context, branchID string, r *intakeRequ
 
 const intakeSelect = `
 	SELECT i.id::text, i.queue_number, i.name, i.complaint, i.height_cm IS NOT NULL AND i.weight_kg IS NOT NULL,
-	       (SELECT count(*) FROM mobile.intake_attachments a WHERE a.submission_id = i.id),
+	       (SELECT count(*) FROM intake_attachments a WHERE a.submission_id = i.id),
 	       i.status, i.patient_id::text, i.created_at,
 	       i.branch_id, i.birth_date, i.birth_place, i.gender, i.phone, i.address, i.institution, i.hobby,
 	       i.height_cm, i.weight_kg, i.cause, i.injury_duration, i.injury_duration_unit, i.discard_reason
-	FROM mobile.intake_submissions i
+	FROM intake_submissions i
 `
 
 func scanIntake(r pgx.Row) (IntakeDetail, error) {
@@ -305,7 +305,7 @@ func (s *Store) intake(ctx context.Context, id string) (*IntakeDetail, error) {
 		return nil, noRows(err)
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT id::text, content_type, size_bytes FROM mobile.intake_attachments WHERE submission_id = $1 ORDER BY created_at
+		SELECT id::text, content_type, size_bytes FROM intake_attachments WHERE submission_id = $1 ORDER BY created_at
 	`, id)
 	if err != nil {
 		return nil, err
@@ -324,7 +324,7 @@ func (s *Store) intakeAttachment(ctx context.Context, submissionID, id string) (
 	var ct string
 	var b []byte
 	err := s.pool.QueryRow(ctx, `
-		SELECT content_type, data FROM mobile.intake_attachments WHERE id = $1 AND submission_id = $2
+		SELECT content_type, data FROM intake_attachments WHERE id = $1 AND submission_id = $2
 	`, id, submissionID).Scan(&ct, &b)
 	return ct, b, noRows(err)
 }
@@ -340,7 +340,7 @@ func (s *Store) processIntake(ctx context.Context, id string, in *patientInput, 
 	}
 	defer tx.Rollback(ctx)
 	var status, complaint string
-	if err := tx.QueryRow(ctx, `SELECT status, complaint FROM mobile.intake_submissions WHERE id = $1 FOR UPDATE`, id).
+	if err := tx.QueryRow(ctx, `SELECT status, complaint FROM intake_submissions WHERE id = $1 FOR UPDATE`, id).
 		Scan(&status, &complaint); err != nil {
 		return 0, noRows(err)
 	}
@@ -355,10 +355,10 @@ func (s *Store) processIntake(ctx context.Context, id string, in *patientInput, 
 		patientID = *existingID
 		// Data lama tidak ditimpa; keluhan awal hanya diisi bila belum ada.
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO mobile.patient_notes (patient_id, initial_complaint, health_consent_at) VALUES ($1, $2, now())
+			INSERT INTO patient_notes (patient_id, initial_complaint, health_consent_at) VALUES ($1, $2, now())
 			ON CONFLICT (patient_id) DO UPDATE SET
-				initial_complaint = coalesce(mobile.patient_notes.initial_complaint, EXCLUDED.initial_complaint),
-				health_consent_at = coalesce(mobile.patient_notes.health_consent_at, now()), updated_at = now()
+				initial_complaint = coalesce(patient_notes.initial_complaint, EXCLUDED.initial_complaint),
+				health_consent_at = coalesce(patient_notes.health_consent_at, now()), updated_at = now()
 		`, patientID, complaint); err != nil {
 			return 0, err
 		}
@@ -372,7 +372,7 @@ func (s *Store) processIntake(ctx context.Context, id string, in *patientInput, 
 		}
 	}
 	if _, err := tx.Exec(ctx, `
-		UPDATE mobile.intake_submissions SET status = 'processed', patient_id = $2, processed_by = $3, processed_at = now()
+		UPDATE intake_submissions SET status = 'processed', patient_id = $2, processed_by = $3, processed_at = now()
 		WHERE id = $1
 	`, id, patientID, by); err != nil {
 		return 0, err
@@ -387,7 +387,7 @@ func (s *Store) processIntake(ctx context.Context, id string, in *patientInput, 
 
 func (s *Store) discardIntake(ctx context.Context, id, reason string, by int64, a actor) error {
 	tag, err := s.pool.Exec(ctx, `
-		UPDATE mobile.intake_submissions SET status = 'discarded', discard_reason = $2, processed_by = $3, processed_at = now()
+		UPDATE intake_submissions SET status = 'discarded', discard_reason = $2, processed_by = $3, processed_at = now()
 		WHERE id = $1 AND status = 'new'
 	`, id, reason, by)
 	if err != nil {
@@ -404,14 +404,14 @@ func (s *Store) intakeCode(ctx context.Context, branchID string, rotate bool, a 
 	var err error
 	if rotate {
 		err = s.pool.QueryRow(ctx, `
-			UPDATE mobile.branches SET intake_code = encode(gen_random_bytes(8), 'hex') WHERE id = $1 RETURNING intake_code
+			UPDATE branches SET intake_code = encode(gen_random_bytes(8), 'hex') WHERE id = $1 RETURNING intake_code
 		`, branchID).Scan(&code)
 		if err == nil {
 			err = audit(ctx, s.pool, a, "branch.intake_code_rotate", "branch", branchID, nil)
 		}
 	} else {
 		err = s.pool.QueryRow(ctx, `
-			UPDATE mobile.branches SET intake_code = coalesce(intake_code, encode(gen_random_bytes(8), 'hex'))
+			UPDATE branches SET intake_code = coalesce(intake_code, encode(gen_random_bytes(8), 'hex'))
 			WHERE id = $1 RETURNING intake_code
 		`, branchID).Scan(&code)
 	}

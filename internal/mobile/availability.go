@@ -85,7 +85,7 @@ func (s *Store) blocks(ctx context.Context, therapistID int64) ([]TherapistBlock
 	rows, err := s.pool.Query(ctx, `
 		SELECT id::text, therapist_id::text, kind, starts_at, ends_at, weekday,
 		       to_char(start_time, 'HH24:MI'), to_char(end_time, 'HH24:MI'), note
-		FROM mobile.therapist_blocks
+		FROM therapist_blocks
 		WHERE therapist_id = $1 AND (kind = 'weekly' OR ends_at > now())
 		ORDER BY kind, weekday, start_time, starts_at
 	`, therapistID)
@@ -122,7 +122,7 @@ func (s *Store) createBlock(ctx context.Context, b *TherapistBlock, a actor) (st
 	}
 	var id string
 	err = tx.QueryRow(ctx, `
-		INSERT INTO mobile.therapist_blocks (therapist_id, kind, starts_at, ends_at, weekday, start_time, end_time, note)
+		INSERT INTO therapist_blocks (therapist_id, kind, starts_at, ends_at, weekday, start_time, end_time, note)
 		VALUES ($1, $2, $3, $4, $5, $6::time, $7::time, $8) RETURNING id::text
 	`, tid, b.Kind, b.StartsAt, b.EndsAt, b.Weekday, b.StartTime, b.EndTime, b.Note).Scan(&id)
 	if err != nil {
@@ -163,7 +163,7 @@ func (s *Store) deleteBlock(ctx context.Context, id string, therapistID int64, a
 	if !isUUID(id) {
 		return errNotFound
 	}
-	tag, err := s.pool.Exec(ctx, `DELETE FROM mobile.therapist_blocks WHERE id = $1 AND therapist_id = $2`, id, therapistID)
+	tag, err := s.pool.Exec(ctx, `DELETE FROM therapist_blocks WHERE id = $1 AND therapist_id = $2`, id, therapistID)
 	if err != nil {
 		return err
 	}
@@ -176,9 +176,9 @@ func (s *Store) deleteBlock(ctx context.Context, id string, therapistID int64, a
 const leaveSelect = `
 	SELECT l.id::text, l.therapist_id::text, u.name, l.starts_at, l.ends_at, l.all_day, l.reason, l.note, l.status,
 	       l.decision_reason, l.decided_at, l.created_at,
-	       (SELECT count(*) FROM mobile.sessions s WHERE s.therapist_id = l.therapist_id
+	       (SELECT count(*) FROM sessions s WHERE s.therapist_id = l.therapist_id
 	          AND s.status IN ('awaiting_confirmation','scheduled','arrived') AND s.start_at < l.ends_at AND s.end_at > l.starts_at)
-	FROM mobile.leave_requests l JOIN public.users u ON u.id = l.therapist_id
+	FROM leave_requests l JOIN public.users u ON u.id = l.therapist_id
 `
 
 func scanLeave(r pgx.Row) (LeaveRequest, error) {
@@ -204,7 +204,7 @@ func (s *Store) leave(ctx context.Context, id string) (*LeaveRequest, error) {
 func (s *Store) leaves(ctx context.Context, therapistID *int64, branches []string, status string) ([]LeaveRequest, error) {
 	rows, err := s.pool.Query(ctx, leaveSelect+`
 		WHERE ($1::bigint IS NULL OR l.therapist_id = $1)
-		  AND ($1::bigint IS NOT NULL OR EXISTS (SELECT 1 FROM mobile.staff_branches sb
+		  AND ($1::bigint IS NOT NULL OR EXISTS (SELECT 1 FROM staff_branches sb
 		       WHERE sb.user_id = l.therapist_id AND sb.branch_id = ANY($2)))
 		  AND ($3 = '' OR l.status = $3)
 		ORDER BY l.status <> 'pending', l.starts_at DESC
@@ -219,7 +219,7 @@ func (s *Store) leaves(ctx context.Context, therapistID *int64, branches []strin
 func (s *Store) createLeave(ctx context.Context, l *LeaveRequest, a actor) (string, error) {
 	var id string
 	err := s.pool.QueryRow(ctx, `
-		INSERT INTO mobile.leave_requests (therapist_id, starts_at, ends_at, all_day, reason, note)
+		INSERT INTO leave_requests (therapist_id, starts_at, ends_at, all_day, reason, note)
 		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id::text
 	`, mustID(l.TherapistID), l.StartsAt, l.EndsAt, l.AllDay, l.Reason, l.Note).Scan(&id)
 	if err != nil {
@@ -231,7 +231,7 @@ func (s *Store) createLeave(ctx context.Context, l *LeaveRequest, a actor) (stri
 // cancelLeave: pengaju membatalkan selama masih Menunggu (TR-03).
 func (s *Store) cancelLeave(ctx context.Context, id string, therapistID int64, a actor) error {
 	tag, err := s.pool.Exec(ctx, `
-		UPDATE mobile.leave_requests SET status = 'cancelled' WHERE id = $1 AND therapist_id = $2 AND status = 'pending'
+		UPDATE leave_requests SET status = 'cancelled' WHERE id = $1 AND therapist_id = $2 AND status = 'pending'
 	`, id, therapistID)
 	if err != nil {
 		return err
@@ -250,7 +250,7 @@ func (s *Store) decideLeave(ctx context.Context, id string, approve bool, reason
 		status = "approved"
 	}
 	tag, err := s.pool.Exec(ctx, `
-		UPDATE mobile.leave_requests SET status = $2, decided_by = $3, decided_at = now(), decision_reason = $4
+		UPDATE leave_requests SET status = $2, decided_by = $3, decided_at = now(), decision_reason = $4
 		WHERE id = $1 AND status = 'pending'
 	`, id, status, by, reason)
 	if err != nil {
@@ -278,7 +278,7 @@ type PasswordResetRequest struct {
 func (s *Store) passwordResetRequests(ctx context.Context, open bool) ([]PasswordResetRequest, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT r.id::text, r.username, r.user_id::text, u.name, r.note, r.created_at, r.handled_at, r.resolution
-		FROM mobile.password_reset_requests r LEFT JOIN public.users u ON u.id = r.user_id
+		FROM password_reset_requests r LEFT JOIN public.users u ON u.id = r.user_id
 		WHERE NOT $1 OR r.handled_at IS NULL
 		ORDER BY r.handled_at IS NOT NULL, r.created_at DESC LIMIT 100
 	`, open)
@@ -321,12 +321,12 @@ func resetStaffPassword(ctx context.Context, tx pgx.Tx, userID int64) (string, e
 		return "", err
 	}
 	if _, err := tx.Exec(ctx, `
-		UPDATE mobile.staff SET must_change_password = true, failed_logins = 0, locked_until = NULL, updated_at = now()
+		UPDATE staff SET must_change_password = true, failed_logins = 0, locked_until = NULL, updated_at = now()
 		WHERE user_id = $1
 	`, userID); err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM mobile.api_tokens WHERE user_id = $1`, userID); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM api_tokens WHERE user_id = $1`, userID); err != nil {
 		return "", err
 	}
 	return pw, nil
@@ -341,7 +341,7 @@ func (s *Store) resolvePasswordReset(ctx context.Context, id int64, reset bool, 
 	defer tx.Rollback(ctx)
 	var userID *int64
 	err = tx.QueryRow(ctx, `
-		SELECT r.user_id FROM mobile.password_reset_requests r WHERE r.id = $1 AND r.handled_at IS NULL FOR UPDATE
+		SELECT r.user_id FROM password_reset_requests r WHERE r.id = $1 AND r.handled_at IS NULL FOR UPDATE
 	`, id).Scan(&userID)
 	if err != nil {
 		return "", noRows(err)
@@ -357,7 +357,7 @@ func (s *Store) resolvePasswordReset(ctx context.Context, id int64, reset bool, 
 		resolution = "reset"
 	}
 	if _, err := tx.Exec(ctx, `
-		UPDATE mobile.password_reset_requests SET handled_at = now(), handled_by = $2, resolution = $3 WHERE id = $1
+		UPDATE password_reset_requests SET handled_at = now(), handled_by = $2, resolution = $3 WHERE id = $1
 	`, id, by, resolution); err != nil {
 		return "", err
 	}

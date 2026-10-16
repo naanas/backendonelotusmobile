@@ -69,7 +69,7 @@ func (o openingHours) window(day time.Time) (time.Time, time.Time, bool) {
 
 func (s *Store) branchHours(ctx context.Context, q querier, branchID string) (openingHours, error) {
 	var raw []byte
-	err := q.QueryRow(ctx, `SELECT opening_hours FROM mobile.branches WHERE id = $1 AND is_active`, branchID).Scan(&raw)
+	err := q.QueryRow(ctx, `SELECT opening_hours FROM branches WHERE id = $1 AND is_active`, branchID).Scan(&raw)
 	if err != nil {
 		return nil, noRows(err)
 	}
@@ -79,7 +79,7 @@ func (s *Store) branchHours(ctx context.Context, q querier, branchID string) (op
 
 func (s *Store) rooms(ctx context.Context, branchID string) ([]Room, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id::text, name, capacity FROM mobile.rooms
+		SELECT id::text, name, capacity FROM rooms
 		WHERE branch_id = $1 AND is_active ORDER BY sort_order, name
 	`, branchID)
 	if err != nil {
@@ -95,8 +95,8 @@ func (s *Store) rooms(ctx context.Context, branchID string) ([]Room, error) {
 func (s *Store) roomExists(ctx context.Context, q querier, branchID, name string) (bool, error) {
 	var ok bool
 	err := q.QueryRow(ctx, `
-		SELECT NOT EXISTS (SELECT 1 FROM mobile.rooms WHERE branch_id = $1 AND is_active)
-		    OR EXISTS (SELECT 1 FROM mobile.rooms WHERE branch_id = $1 AND is_active AND lower(name) = lower($2))
+		SELECT NOT EXISTS (SELECT 1 FROM rooms WHERE branch_id = $1 AND is_active)
+		    OR EXISTS (SELECT 1 FROM rooms WHERE branch_id = $1 AND is_active AND lower(name) = lower($2))
 	`, branchID, name).Scan(&ok)
 	return ok, err
 }
@@ -105,9 +105,9 @@ func (s *Store) roomExists(ctx context.Context, q querier, branchID, name string
 func (s *Store) therapists(ctx context.Context, q querier, branchID string) ([]Therapist, error) {
 	rows, err := q.Query(ctx, `
 		SELECT u.id::text, u.name
-		FROM mobile.staff st
-		JOIN mobile.staff_branches sb ON sb.user_id = st.user_id AND sb.branch_id = $1
-		JOIN public.users u ON u.id = st.user_id AND u.deleted_at IS NULL
+		FROM staff st
+		JOIN staff_branches sb ON sb.user_id = st.user_id AND sb.branch_id = $1
+		JOIN public.users u ON u.id = st.user_id
 		WHERE st.is_active AND 'terapis' = ANY(st.roles)
 		ORDER BY u.name
 	`, branchID)
@@ -134,14 +134,14 @@ func (s *Store) busyIntervals(ctx context.Context, q querier, therapistIDs []int
 	add := func(id string, b busy) { out[id] = append(out[id], b) }
 
 	rows, err := q.Query(ctx, `
-		SELECT therapist_id::text, start_at, end_at, 'Penuh' FROM mobile.sessions
+		SELECT therapist_id::text, start_at, end_at, 'Penuh' FROM sessions
 		WHERE therapist_id = ANY($1) AND status IN `+activeStatuses+`
 		  AND start_at < $3 AND end_at > $2 AND ($4::uuid IS NULL OR id <> $4)
 		UNION ALL
-		SELECT therapist_id::text, starts_at, ends_at, 'Cuti' FROM mobile.leave_requests
+		SELECT therapist_id::text, starts_at, ends_at, 'Cuti' FROM leave_requests
 		WHERE therapist_id = ANY($1) AND status = 'approved' AND starts_at < $3 AND ends_at > $2
 		UNION ALL
-		SELECT therapist_id::text, starts_at, ends_at, 'Tidak tersedia' FROM mobile.therapist_blocks
+		SELECT therapist_id::text, starts_at, ends_at, 'Tidak tersedia' FROM therapist_blocks
 		WHERE therapist_id = ANY($1) AND kind = 'once' AND starts_at < $3 AND ends_at > $2
 	`, therapistIDs, from, to, exclude)
 	if err != nil {
@@ -163,7 +163,7 @@ func (s *Store) busyIntervals(ctx context.Context, q querier, therapistIDs []int
 
 	// Blok mingguan dijabarkan per hari dalam rentang.
 	rows, err = q.Query(ctx, `
-		SELECT therapist_id::text, weekday, start_time::text, end_time::text FROM mobile.therapist_blocks
+		SELECT therapist_id::text, weekday, start_time::text, end_time::text FROM therapist_blocks
 		WHERE therapist_id = ANY($1) AND kind = 'weekly'
 	`, therapistIDs)
 	if err != nil {
@@ -211,7 +211,7 @@ func atClock(day time.Time, clock string) time.Time {
 // roomBusy: interval ruang terpakai di cabang (sesi aktif di klinik, bukan home visit).
 func (s *Store) roomBusy(ctx context.Context, q querier, branchID, room string, from, to time.Time, exclude *string) ([]busy, error) {
 	rows, err := q.Query(ctx, `
-		SELECT start_at, end_at FROM mobile.sessions
+		SELECT start_at, end_at FROM sessions
 		WHERE branch_id = $1 AND lower(room) = lower($2) AND home_visit IS NULL AND status IN `+activeStatuses+`
 		  AND start_at < $4 AND end_at > $3 AND ($5::uuid IS NULL OR id <> $5)
 	`, branchID, room, from, to, exclude)
@@ -425,7 +425,7 @@ func (s *Store) leastBusy(ctx context.Context, q querier, ids []int64, day time.
 	from := dayStart(day)
 	rows, err := q.Query(ctx, `
 		SELECT t.id, count(s.id) FROM unnest($1::bigint[]) AS t(id)
-		LEFT JOIN mobile.sessions s ON s.therapist_id = t.id AND s.status IN `+activeStatuses+`
+		LEFT JOIN sessions s ON s.therapist_id = t.id AND s.status IN `+activeStatuses+`
 		     AND s.start_at >= $2 AND s.start_at < $3
 		GROUP BY t.id
 	`, ids, from, from.AddDate(0, 0, 1))
@@ -458,7 +458,7 @@ func (s *Store) serviceFor(ctx context.Context, q querier, serviceID, branchID s
 	}
 	var dur int
 	err := q.QueryRow(ctx, `
-		SELECT duration_min FROM mobile.services
+		SELECT duration_min FROM services
 		WHERE id = $1 AND is_active AND (branch_id IS NULL OR branch_id = $2)
 	`, serviceID, branchID).Scan(&dur)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -522,7 +522,7 @@ func (s *Store) createSession(ctx context.Context, p *sessionPlan, createdBy int
 	}
 	var id string
 	err = tx.QueryRow(ctx, `
-		INSERT INTO mobile.sessions (patient_id, therapist_id, service_id, branch_id, start_at, duration_min,
+		INSERT INTO sessions (patient_id, therapist_id, service_id, branch_id, start_at, duration_min,
 		                             status, status_at, room, home_visit, note, source, created_by, arrived_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8, $9, $10, $11, $12, $13)
 		RETURNING id::text
@@ -586,7 +586,7 @@ func (s *Store) updateSession(ctx context.Context, id string, patch *sessionPatc
 	var therapist int64
 	err = tx.QueryRow(ctx, `
 		SELECT patient_id, service_id::text, branch_id, therapist_id, start_at, duration_min, room, home_visit, note, status
-		FROM mobile.sessions WHERE id = $1 FOR UPDATE
+		FROM sessions WHERE id = $1 FOR UPDATE
 	`, id).Scan(&cur.PatientID, &cur.ServiceID, &cur.BranchID, &therapist, &cur.StartAt, &cur.DurationMin,
 		&cur.Room, &hv, &cur.Note, &status)
 	if err != nil {
@@ -656,7 +656,7 @@ func (s *Store) updateSession(ctx context.Context, id string, patch *sessionPatc
 		return err
 	}
 	_, err = tx.Exec(ctx, `
-		UPDATE mobile.sessions SET start_at = $2, therapist_id = $3, service_id = $4, duration_min = $5,
+		UPDATE sessions SET start_at = $2, therapist_id = $3, service_id = $4, duration_min = $5,
 			room = $6, home_visit = $7, note = $8,
 			needs_action = CASE WHEN $9 THEN false ELSE needs_action END, updated_at = now()
 		WHERE id = $1
@@ -671,7 +671,7 @@ func (s *Store) updateSession(ctx context.Context, id string, patch *sessionPatc
 	bj, _ := json.Marshal(before)
 	aj, _ := json.Marshal(after)
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO mobile.session_changes (session_id, changed_by, reason, before, after) VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO session_changes (session_id, changed_by, reason, before, after) VALUES ($1, $2, $3, $4, $5)
 	`, id, by, patch.Reason, string(bj), string(aj)); err != nil {
 		return err
 	}
@@ -684,7 +684,7 @@ func (s *Store) updateSession(ctx context.Context, id string, patch *sessionPatc
 // markNeedsAction menandai sesi terdampak yang belum dapat pengganti (KS-08).
 func (s *Store) markNeedsAction(ctx context.Context, id string, a actor) error {
 	tag, err := s.pool.Exec(ctx, `
-		UPDATE mobile.sessions SET needs_action = true, updated_at = now()
+		UPDATE sessions SET needs_action = true, updated_at = now()
 		WHERE id = $1 AND status IN ('awaiting_confirmation','scheduled')
 	`, id)
 	if err != nil {
@@ -716,8 +716,8 @@ func (s *Store) rescheduleRequests(ctx context.Context, branchID string, open bo
 	rows, err := s.pool.Query(ctx, `
 		SELECT r.id::text, r.session_id::text, p.nama, s.therapist_id::text, u.name, s.start_at,
 		       r.reason, r.proposal, r.requested_at, r.handled_at, r.resolution
-		FROM mobile.reschedule_requests r
-		JOIN mobile.sessions s ON s.id = r.session_id
+		FROM reschedule_requests r
+		JOIN sessions s ON s.id = r.session_id
 		JOIN public.data_pasiens p ON p.id = s.patient_id
 		JOIN public.users u ON u.id = r.requested_by
 		WHERE s.branch_id = $1 AND (NOT $2 OR r.handled_at IS NULL)
@@ -738,8 +738,8 @@ func (s *Store) rescheduleRequests(ctx context.Context, branchID string, open bo
 
 func (s *Store) handleRescheduleRequest(ctx context.Context, id int64, branches []string, by int64, resolution string, a actor) error {
 	tag, err := s.pool.Exec(ctx, `
-		UPDATE mobile.reschedule_requests r SET handled_at = now(), handled_by = $2, resolution = $3
-		FROM mobile.sessions s
+		UPDATE reschedule_requests r SET handled_at = now(), handled_by = $2, resolution = $3
+		FROM sessions s
 		WHERE r.id = $1 AND s.id = r.session_id AND s.branch_id = ANY($4) AND r.handled_at IS NULL
 	`, id, by, resolution, branches)
 	if err != nil {
