@@ -117,7 +117,9 @@ type Principal struct {
 	Roles              []Role
 	BranchIDs          []uuid.UUID
 	MustChangePassword bool
-	perms              map[string]bool
+	// Pasien: data pasien yang tertaut ke akun (nil = belum ditautkan / daftar).
+	PatientID *uuid.UUID
+	perms     map[string]bool
 }
 
 func (p *Principal) SetRoles(roles []Role) {

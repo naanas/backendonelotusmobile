@@ -50,17 +50,30 @@ func staffInput(b *api.StaffInput) (staff.Input, error) {
 	return in, nil
 }
 
+// GET /v1/staff: owner → semua staf. Penyimpangan dari spec (tidak ada daftar terapis untuk kasir di §API):
+// peran dengan sessions.read_all (kasir) mendapat terapis aktif cabang aktif saja, tanpa HP, untuk memilih
+// terapis saat membuat/memindah jadwal (KS-06/KS-08).
 func (s *Server) GetStaff(ctx context.Context, _ api.GetStaffRequestObject) (api.GetStaffResponseObject, error) {
-	if _, err := can(ctx, principal.StaffManage); err != nil {
+	p, err := asStaff(ctx)
+	if err != nil {
 		return nil, err
+	}
+	if !p.Can(principal.StaffManage) && !p.Can(principal.SessionsReadAll) {
+		return nil, apperr.Forbidden("")
 	}
 	list, err := s.svc.Staff.List(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]api.Staff, len(list))
-	for i, m := range list {
-		out[i] = staffOut(m)
+	out := make([]api.Staff, 0, len(list))
+	for _, m := range list {
+		if !p.Can(principal.StaffManage) {
+			if m.Status != db.RecordStatusActive || !therapistIn(m, p.BranchID) {
+				continue
+			}
+			m.Phone, m.LastLoginAt = nil, nil
+		}
+		out = append(out, staffOut(m))
 	}
 	return api.GetStaff200JSONResponse{Data: out, Page: api.PageInfo{}}, nil
 }
@@ -325,4 +338,13 @@ func (s *Server) PutMeNotificationSettings(ctx context.Context, req api.PutMeNot
 		return nil, err
 	}
 	return api.PutMeNotificationSettings200JSONResponse{Data: out}, nil
+}
+
+func therapistIn(m staff.Member, branch uuid.UUID) bool {
+	for _, r := range m.Roles {
+		if r.BranchID == branch && r.Role == db.StaffRoleTherapist {
+			return true
+		}
+	}
+	return false
 }

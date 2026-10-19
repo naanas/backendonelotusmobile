@@ -3,9 +3,11 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	nethttp "net/http"
@@ -19,11 +21,26 @@ import (
 	"github.com/onelotuspt/api/internal/app"
 	"github.com/onelotuspt/api/internal/approvals"
 	"github.com/onelotuspt/api/internal/auth"
+	"github.com/onelotuspt/api/internal/catalog"
+	"github.com/onelotuspt/api/internal/billing"
+	"github.com/onelotuspt/api/internal/bookings"
+	"github.com/onelotuspt/api/internal/cash"
+	"github.com/onelotuspt/api/internal/commissions"
+	"github.com/onelotuspt/api/internal/events"
+	"github.com/onelotuspt/api/internal/exercises"
+	"github.com/onelotuspt/api/internal/reports"
+	"github.com/onelotuspt/api/internal/settings"
 	"github.com/onelotuspt/api/internal/http/api"
+	"github.com/onelotuspt/api/internal/intake"
 	"github.com/onelotuspt/api/internal/notify"
+	"github.com/onelotuspt/api/internal/patientapp"
+	"github.com/onelotuspt/api/internal/patients"
 	"github.com/onelotuspt/api/internal/platform/apperr"
 	"github.com/onelotuspt/api/internal/platform/principal"
+	"github.com/onelotuspt/api/internal/records"
+	"github.com/onelotuspt/api/internal/sessions"
 	"github.com/onelotuspt/api/internal/staff"
+	"github.com/onelotuspt/api/internal/uploads"
 )
 
 // Services: semua service modul yang dipakai handler.
@@ -32,6 +49,21 @@ type Services struct {
 	Staff     *staff.Service
 	Approvals *approvals.Service
 	Notify    *notify.Service
+	Patients  *patients.Service
+	Sessions  *sessions.Service
+	Records   *records.Service
+	Uploads   *uploads.Service
+	Catalog   *catalog.Service
+	Intake    *intake.Service
+
+	Billing     *billing.Service
+	Cash        *cash.Service
+	Commissions *commissions.Service
+	Bookings    *bookings.Service
+	Reports     *reports.Service
+	Settings    *settings.Service
+	Exercises   *exercises.Service
+	PatientApp  *patientapp.Service
 }
 
 // Server mengimplementasikan api.StrictServerInterface. Method yang belum ada di sini
@@ -40,20 +72,26 @@ type Server struct {
 	api.StrictUnimplemented
 	d   *app.Deps
 	svc Services
+	// Bus: event untuk SSE GET /v1/events.
+	Bus *events.Bus
+	// WhatsAppWebhookSecret: header X-Webhook-Secret dari penyedia WA (WA_WEBHOOK_SECRET).
+	WhatsAppWebhookSecret string
 }
 
 var _ api.StrictServerInterface = (*Server)(nil)
 
 // NewRouter: /v1/* (API aplikasi) + mount lain (mis. website di /api).
-func NewRouter(d *app.Deps, svc Services, mounts map[string]nethttp.Handler) nethttp.Handler {
-	s := &Server{d: d, svc: svc}
+func NewRouter(d *app.Deps, svc Services, bus *events.Bus, waSecret string, mounts map[string]nethttp.Handler) nethttp.Handler {
+	s := &Server{d: d, svc: svc, Bus: bus, WhatsAppWebhookSecret: waSecret}
 	r := chi.NewRouter()
-	r.Use(requestMeta, recoverer, accessLog)
+	r.Use(requestMeta, recoverer, accessLog, keepPatchBody, keepWebhookBody)
 	for prefix, h := range mounts {
 		r.Mount(prefix, h)
 	}
 	r.Group(func(r chi.Router) {
 		r.Use(s.authenticate, s.appGate)
+		// Di luar spec: token QR intake yang sedang berlaku (spec hanya punya rotate) — KS-02 menampilkan QR.
+		r.Get("/v1/branches/{id}/intake-token", s.getIntakeToken)
 		strict := api.NewStrictHandlerWithOptions(s, []api.StrictMiddlewareFunc{s.requireAuth},
 			api.StrictHTTPServerOptions{
 				RequestErrorHandlerFunc:  func(w nethttp.ResponseWriter, r *nethttp.Request, err error) { apperr.Write(w, r, badRequest(err)) },
@@ -63,6 +101,8 @@ func NewRouter(d *app.Deps, svc Services, mounts map[string]nethttp.Handler) net
 			BaseRouter:       r,
 			ErrorHandlerFunc: func(w nethttp.ResponseWriter, r *nethttp.Request, err error) { apperr.Write(w, r, badRequest(err)) },
 		})
+		// SSE perlu streaming langsung (menimpa rute strict GET /v1/events).
+		r.Get("/v1/events", s.events)
 	})
 	r.NotFound(func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		apperr.Write(w, r, apperr.NotFound("Alamat API tidak dikenal."))
@@ -133,6 +173,13 @@ type statusWriter struct {
 }
 
 func (s *statusWriter) WriteHeader(code int) { s.status = code; s.ResponseWriter.WriteHeader(code) }
+
+// Flush meneruskan flush (SSE).
+func (s *statusWriter) Flush() {
+	if f, ok := s.ResponseWriter.(nethttp.Flusher); ok {
+		f.Flush()
+	}
+}
 
 func accessLog(next nethttp.Handler) nethttp.Handler {
 	return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
@@ -286,4 +333,29 @@ func rawTo[T any](raw json.RawMessage) (T, error) {
 	}
 	err := json.Unmarshal(raw, &v)
 	return v, err
+}
+
+type rawBodyKey struct{}
+
+// keepPatchBody menyimpan isi JSON PATCH agar handler bisa membedakan field dikirim null vs tidak dikirim.
+func keepPatchBody(next nethttp.Handler) nethttp.Handler {
+	return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+		if r.Method == nethttp.MethodPatch && r.Body != nil {
+			b, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+			if err == nil {
+				m := map[string]json.RawMessage{}
+				_ = json.Unmarshal(b, &m)
+				r = r.WithContext(context.WithValue(r.Context(), rawBodyKey{}, m))
+				r.Body = io.NopCloser(bytes.NewReader(b))
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func bytesReader(b []byte) io.Reader { return bytes.NewReader(b) }
+
+func rawBody(ctx context.Context) map[string]json.RawMessage {
+	m, _ := ctx.Value(rawBodyKey{}).(map[string]json.RawMessage)
+	return m
 }

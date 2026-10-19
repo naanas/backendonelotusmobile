@@ -39,7 +39,13 @@ func New(status int, code, message string) *Error {
 // WithDetails menambah details (mis. kandidat pasien ganda, versi server saat edit_conflict).
 func (e *Error) WithDetails(kv map[string]any) *Error {
 	c := *e
-	c.Details = kv
+	c.Details = map[string]any{}
+	for k, v := range e.Details {
+		c.Details[k] = v
+	}
+	for k, v := range kv {
+		c.Details[k] = v
+	}
 	return &c
 }
 
@@ -150,5 +156,7 @@ func Write(w http.ResponseWriter, r *http.Request, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Request-Ref", ref)
 	w.WriteHeader(e.Status)
-	_ = json.NewEncoder(w).Encode(body{Error: payload{Code: e.Code, Message: e.Message, Fields: e.Fields, Details: e.Details, Ref: ref}})
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(body{Error: payload{Code: e.Code, Message: e.Message, Fields: e.Fields, Details: e.Details, Ref: ref}})
 }

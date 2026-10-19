@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/onelotuspt/api/internal/db"
@@ -74,8 +75,70 @@ func send(ctx context.Context, q *db.Queries, kind db.SubjectType, ids []uuid.UU
 			Title: m.Title, Body: m.Body, DeepLink: link, Data: raw}); err != nil {
 			return err
 		}
+		if err := queuePush(ctx, q, kind, id, m, raw); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+var jakarta = func() *time.Location {
+	l, err := time.LoadLocation("Asia/Jakarta")
+	if err != nil {
+		return time.FixedZone("WIB", 7*3600)
+	}
+	return l
+}()
+
+// queuePush: push ke setiap perangkat penerima lewat message_outbox (§11). Pengaturan & jam tenang dihormati
+// kecuali jenis terkunci (keamanan, persetujuan, pembayaran).
+func queuePush(ctx context.Context, q *db.Queries, kind db.SubjectType, id uuid.UUID, m Message, data json.RawMessage) error {
+	tokens, err := q.PushTokensOf(ctx, db.PushTokensOfParams{SubjectType: kind, SubjectID: id})
+	if err != nil || len(tokens) == 0 {
+		return err
+	}
+	sendAfter := time.Now()
+	if !TypeLocked(m.Type) {
+		on, err := q.PrefEnabled(ctx, db.PrefEnabledParams{SubjectType: kind, SubjectID: id, Type: m.Type})
+		if err != nil {
+			return err
+		}
+		if !on {
+			return nil
+		}
+		if qh, err := q.GetQuietHoursOf(ctx, db.GetQuietHoursOfParams{SubjectType: kind, SubjectID: id}); err == nil && qh.Enabled {
+			sendAfter = afterQuiet(sendAfter, qh.Starts.Microseconds/60e6, qh.Ends.Microseconds/60e6)
+		}
+	}
+	vars, _ := json.Marshal(map[string]any{"title": m.Title, "body": m.Body, "deep_link": m.DeepLink, "data": json.RawMessage(data)})
+	rt := "notification"
+	for _, t := range tokens {
+		if t == nil {
+			continue
+		}
+		if err := q.QueuePush(ctx, db.QueuePushParams{Recipient: *t, TemplateKey: &m.Type, Variables: vars, Body: &m.Body,
+			RelatedType: &rt, RelatedID: &id, SendAfter: sendAfter}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// afterQuiet: bila sekarang dalam jam tenang [start, end) (menit sejak 00:00 WIB, boleh melewati tengah malam),
+// kirim saat jam tenang berakhir.
+func afterQuiet(now time.Time, start, end int64) time.Time {
+	j := now.In(jakarta)
+	cur := int64(j.Hour()*60 + j.Minute())
+	in := (start <= end && cur >= start && cur < end) || (start > end && (cur >= start || cur < end))
+	if !in {
+		return now
+	}
+	day := time.Date(j.Year(), j.Month(), j.Day(), 0, 0, 0, 0, jakarta)
+	t := day.Add(time.Duration(end) * time.Minute)
+	if !t.After(j) {
+		t = t.AddDate(0, 0, 1)
+	}
+	return t
 }
 
 // Owners: semua owner aktif (opsional per cabang) — penerima approval.new.

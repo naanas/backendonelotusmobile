@@ -17,7 +17,11 @@ Branch: `spec-v1` (repo backend & onelotusmobile). Aplikasi lama (`main`/`master
 | 009_legacy_to_spec.sql | users/data_pasiens/perawatan → staff/patients/legacy_records (idempoten) | diuji lokal ✓ |
 | 010_auth_refresh_reuse.sql | auth_sessions.previous_refresh_hash (deteksi refresh token dipakai ulang) | diuji lokal ✓ |
 
-Urutan cutover: 007 → 008 → `laravel_import.py` dump → 009 → 010. Belum dijalankan di Supabase.
+Urutan cutover: 007 → 008 → `laravel_import.py` dump → 009 → 010.
+
+**Supabase (19 Okt 2026):** 007, 008, 010 + akun demo (`supabase/seed_akun_demo_v1.sql`, password Sip123456) sudah
+dijalankan lewat MCP. **Belum:** import dump Laravel + 009 → `zsh supabase/jalankan_cutover_v1.sh` (melewati 007/008).
+Backend `main` di Render memakai tabel lama yang sudah dibuang 007 → perlu deploy `spec-v1`.
 
 ## Backend
 Stack: chi + oapi-codegen (strict) + pgx + sqlc. `go generate`: lihat `internal/http/api/oapi.yaml`, `sqlc.yaml`.
@@ -25,15 +29,38 @@ Stack: chi + oapi-codegen (strict) + pgx + sqlc. `go generate`: lihat `internal/
 | Fase | Modul | Status |
 |---|---|---|
 | fondasi | config, apperr, JWT EdDSA, argon2id+bcrypt, middleware (auth, versi, maintenance, ganti password), stub 501 | ✓ |
-| 0 | app/config, auth staf (+deteksi refresh dicuri), me, devices, notif settings, notifikasi, staf, approvals (reset password, cuti), audit | ✓ diuji manual; sisa: search (butuh modul pasien/sesi) |
-| 1 | pasien, intake, sesi & slot, transisi, rekam sesi, lampiran, home visit, offline bundle, cuti/blok, template, area tubuh | — |
-| 2 | tagihan, pembayaran Tripay, kas, komisi, booking, laporan | — |
-| 3 | auth pasien, /v1/patient/*, latihan, poin | — |
+| 0 | app/config, auth staf (+deteksi refresh dicuri), me, devices, notif settings, notifikasi, staf, approvals (reset password, cuti), audit, search | ✓ 16/16 diuji manual |
+| 1 | pasien (cek ganda trigram, If-Match, arsip, gabung, ringkasan, catatan lama), intake QR, sesi & slot (advisory lock), transisi §7.1 (+tagihan draft), pindah massal, rekam sesi (konflik → conflict_copy, addendum, revisi), lampiran (Supabase Storage), home visit (check-in GPS), bekal offline, cuti/blok, template, layanan, cabang | ✓ 58/58 diuji manual (unggah file belum diuji: butuh SUPABASE_SERVICE_ROLE_KEY) |
+| 2 | tagihan (urutan potongan §6.4.4, voucher, diskon manual + approval, poin), pembayaran (tunai/paket/poin/transfer + verifikasi, Tripay QRIS/VA/e-wallet/link + callback HMAC + cek ulang), struk (nomor berurutan, PDF, kirim WA), refund (+approval, paket/poin/komisi balik), piutang & pengingat, kas terapis & tutup kas, komisi (estimasi saat sesi selesai, approve, dibayar), booking web/app, laporan OW-01/04 (10 laporan), ekspor PDF/xlsx, audit log, rekonsiliasi Tripay, kampanye, paket/voucher/aturan komisi/pengumuman/cabang/poin, webhook WA, SSE `/v1/events`, job terjadwal (outbox WA/push, kedaluwarsa, pengingat H-1, follow-up H+3, dll.) | ✓ 63/63 diuji manual (Tripay & unggah belum: butuh kunci) |
+| 3 | login pasien OTP WA (batas kirim/salah), penautan data lama (tanggal lahir, maks 3×), daftar, beranda, profil, persetujuan, alamat, katalog, booking (ubah/batal sebelum batas), riwayat sesi tanpa analisa, latihan + log (kata nyeri → notifikasi terapis), tagihan & bayar online, beli paket, poin, hapus akun; pustaka & program latihan | ✓ 39/39 diuji manual |
 
 ## Flutter (onelotusmobile)
 | Bagian | Status |
 |---|---|
-| Lapisan data ke kontrak baru (JWT+refresh, error envelope, UUID, status baru) | — |
+| Lapisan data ke kontrak v1 (branch `spec-v1`): JWT + refresh otomatis saat 401, `X-Device-Id`/`X-Branch-Id`, error envelope, paging kursor, Idempotency-Key & If-Match di outbox | ✓ |
+| Adaptor `lib/data/api/v1.dart`: model UI lama tetap, status sesi + status tagihan → status tampilan, area tubuh `slug:sisi` ↔ `area_code/side/mode` | ✓ |
+| Tes: 95 tes lolos; `test/contract/live_api_test.dart` lolos ke backend lokal (`--dart-define=LIVE_API=...`) | ✓ |
+| Belum: layar fase 2 (tagihan, kas, laporan) tetap `OlUnavailable*`; aplikasi pasien (fase 3) masih memanggil `/v1/pasien/*` lama; unggah lampiran & check-in home visit belum disambungkan di UI | — |
+
+## Env baru (Render)
+`JWT_PRIVATE_KEY` (base64 seed Ed25519), `SUPABASE_URL` (default proyek nycuvpbvozmihdnjstrl), `SUPABASE_SERVICE_ROLE_KEY`,
+`TRIPAY_API_KEY` / `TRIPAY_PRIVATE_KEY` / `TRIPAY_MERCHANT_CODE` / `TRIPAY_PRODUCTION` (kosong = non-tunai nonaktif),
+`TRIPAY_CUSTOMER_EMAIL`, `WA_PROVIDER` & `PUSH_PROVIDER` (`log` = hanya dicatat; penyedia asli menunggu workshop),
+`WA_WEBHOOK_SECRET`, `MOBILE_OTP_DEV_LOG` (hanya dev).
+
+## TODO(workshop) yang tersentuh fase 2–3
+Harga member (`app_config.member_pricing.enabled`, definisi member), dasar komisi (sementara harga snapshot), DP booking,
+captcha website, penyedia WA & push, retensi data saat hapus akun, batas "paket hampir habis" (=1).
+
+## TODO(workshop) yang tersentuh fase 1
+- `patients.PackageLowRemaining` (=1), ongkos transport saat batal di lokasi, harga member di tagihan draft,
+  `app_config.policy_url` & `intake_base_url` (belum diisi), komisi estimasi (fase 2), WA ke pasien (worker fase 2).
+
+## Penyimpangan dari spec (sengaja, kecil)
+- `GET /v1/staff`: kasir (sessions.read_all) mendapat terapis aktif cabangnya saja — spec tidak punya daftar terapis untuk KS-06/KS-08.
+- `GET /v1/branches/{id}/intake-token` (route chi biasa): token QR yang berlaku — spec hanya punya rotate.
+- Daftar blok jam & cuti terapis di aplikasi diambil dari `/v1/therapists/{id}/week` (tidak ada endpoint daftar).
+- Riwayat rekam pasien = `/patients/{id}/sessions` + `/sessions/{id}/record` per sesi (tidak ada daftar rekam per pasien).
 
 ## Catatan teknis
 - Handler: `internal/http/h_*.go` (method pada `Server`), service per modul `internal/<modul>/service.go`.
@@ -42,3 +69,7 @@ Stack: chi + oapi-codegen (strict) + pgx + sqlc. `go generate`: lihat `internal/
   `sqlc generate` (skema `db/schema.sql` = bagian tabel dari 007 + 010).
 - Ringkas kontrak endpoint: `tools/opsummary.py <prefix>` (butuh pyyaml).
 - Website lama (gin) dipasang di `/api`; paket JWT admin website dipindah ke `internal/webauth`.
+- `time.Local = UTC` di main; konversi WIB eksplisit (`sessions.Jakarta`). Filter status sesi dikirim sebagai `text[]`
+  (pgx tidak bisa encode array enum). Kolom `inet` jangan di-`SELECT *` (pgx gagal scan ke *string).
+- Kemiripan nama (cek ganda) dihitung di Go (`patients.Similarity`, setara pg_trgm) agar tidak bergantung search_path.
+- Idempotency-Key: `internal/http/idempotency.go` (`idempotent(...)`), If-Match: `ifMatch(...)`.

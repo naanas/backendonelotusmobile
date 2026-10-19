@@ -158,3 +158,9 @@ func TempPassword() (string, error) {
 	}
 	return string(out), nil
 }
+
+// Secret: kunci turunan (HMAC) untuk tanda tangan internal lain, diturunkan dari seed Ed25519.
+func (s *Signer) Secret() []byte {
+	sum := sha256.Sum256(append([]byte("onelotus-hmac:"), s.priv.Seed()...))
+	return sum[:]
+}

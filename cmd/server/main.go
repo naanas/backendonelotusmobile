@@ -17,18 +17,39 @@ import (
 	"github.com/onelotuspt/api/internal/app"
 	approvalsvc "github.com/onelotuspt/api/internal/approvals"
 	authsvc "github.com/onelotuspt/api/internal/auth"
+	billingsvc "github.com/onelotuspt/api/internal/billing"
+	bookingsvc "github.com/onelotuspt/api/internal/bookings"
+	cashsvc "github.com/onelotuspt/api/internal/cash"
+	catalogsvc "github.com/onelotuspt/api/internal/catalog"
+	commissionsvc "github.com/onelotuspt/api/internal/commissions"
 	"github.com/onelotuspt/api/internal/config"
+	"github.com/onelotuspt/api/internal/db"
+	"github.com/onelotuspt/api/internal/events"
+	exercisesvc "github.com/onelotuspt/api/internal/exercises"
+	"github.com/onelotuspt/api/internal/gateway"
 	"github.com/onelotuspt/api/internal/handler"
 	apihttp "github.com/onelotuspt/api/internal/http"
+	intakesvc "github.com/onelotuspt/api/internal/intake"
+	"github.com/onelotuspt/api/internal/jobs"
 	"github.com/onelotuspt/api/internal/middleware"
 	"github.com/onelotuspt/api/internal/notify"
+	patientappsvc "github.com/onelotuspt/api/internal/patientapp"
+	patientsvc "github.com/onelotuspt/api/internal/patients"
 	"github.com/onelotuspt/api/internal/platform/authn"
+	recordsvc "github.com/onelotuspt/api/internal/records"
+	reportsvc "github.com/onelotuspt/api/internal/reports"
 	"github.com/onelotuspt/api/internal/repository"
+	sessionsvc "github.com/onelotuspt/api/internal/sessions"
+	settingssvc "github.com/onelotuspt/api/internal/settings"
 	staffsvc "github.com/onelotuspt/api/internal/staff"
+	"github.com/onelotuspt/api/internal/storage"
+	uploadsvc "github.com/onelotuspt/api/internal/uploads"
 	"github.com/onelotuspt/api/internal/webauth"
 )
 
 func main() {
+	// Semua waktu dari DB dibaca sebagai UTC (§3); konversi WIB dilakukan eksplisit.
+	time.Local = time.UTC
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatalf("config: %v", err)
@@ -158,12 +179,85 @@ func main() {
 	}
 	authService := authsvc.New(deps)
 	staffService := staffsvc.New(deps, authService.Forget)
+	bus := events.NewBus()
+	patientService, sessionService := patientsvc.New(deps), sessionsvc.New(deps)
+	sessionService.Bus = bus
+	store := storage.New(cfg.SupabaseURL, cfg.SupabaseServiceKey)
+	if !store.Enabled() {
+		log.Printf("WARNING: SUPABASE_SERVICE_ROLE_KEY kosong — unggah lampiran, struk PDF & ekspor nonaktif")
+	}
+	tripay := gateway.NewTripay(cfg.TripayAPIKey, cfg.TripayPrivateKey, cfg.TripayMerchantCode, cfg.TripayProduction)
+	if !tripay.Enabled() {
+		log.Printf("WARNING: TRIPAY_* kosong — QRIS/VA/e-wallet/link bayar nonaktif")
+	}
+	billingService := billingsvc.New(deps, tripay, store, bus)
+	if cfg.TripayCustomerEmail != "" {
+		billingService.CustomerEmail = cfg.TripayCustomerEmail
+	}
+	commissionService := commissionsvc.New(deps)
+	sessionService.OnCompleted = commissionService.EstimateForSession
+	approvalService := approvalsvc.New(deps, staffService)
+	approvalService.Handle(db.ApprovalTypeManualDiscount, billingService.DecideDiscount)
+	approvalService.Handle(db.ApprovalTypeRefund, billingService.DecideRefund)
+	intakeService := intakesvc.New(deps, patientService, sessionService, store)
+	intakeService.Bus = bus
+	reportService := reportsvc.New(deps, store, tripay)
+	settingsService := settingssvc.New(deps)
+	bookingService := bookingsvc.New(deps, sessionService, bus)
+	cashService := cashsvc.New(deps)
+	exerciseService := exercisesvc.New(deps)
+	approvalService.Handle(db.ApprovalTypeExerciseProposal, exerciseService.DecideProposal)
+	// Kunci tanda tangan candidate_id penautan pasien: diturunkan dari kunci JWT.
+	patientAppService := patientappsvc.New(deps, authService, patientService, sessionService, bookingService, signer.Secret())
 	router := apihttp.NewRouter(deps, apihttp.Services{
-		Auth:      authService,
-		Staff:     staffService,
-		Approvals: approvalsvc.New(deps, staffService),
-		Notify:    &notify.Service{Q: deps.Q},
-	}, map[string]http.Handler{"/api": r})
+		Auth:        authService,
+		Staff:       staffService,
+		Approvals:   approvalService,
+		Notify:      &notify.Service{Q: deps.Q},
+		Patients:    patientService,
+		Sessions:    sessionService,
+		Records:     recordsvc.New(deps),
+		Uploads:     uploadsvc.New(deps, store),
+		Catalog:     catalogsvc.New(deps),
+		Intake:      intakeService,
+		Billing:     billingService,
+		Cash:        cashService,
+		Commissions: commissionService,
+		Bookings:    bookingService,
+		Reports:     reportService,
+		Settings:    settingsService,
+		Exercises:   exerciseService,
+		PatientApp:  patientAppService,
+	}, bus, cfg.WAWebhookSecret, map[string]http.Handler{"/api": r})
+
+	// Job terjadwal (§15) di dalam proses.
+	var senders []jobs.Sender
+	if cfg.WAProvider == "log" {
+		senders = append(senders, jobs.LogSender{Ch: db.ChannelWhatsapp})
+	}
+	if cfg.PushProvider == "log" {
+		senders = append(senders, jobs.LogSender{Ch: db.ChannelPush})
+	}
+	jobCtx, stopJobs := context.WithCancel(context.Background())
+	defer stopJobs()
+	go jobs.Run(jobCtx, []jobs.Task{
+		{Name: "outbox.send", Every: 15 * time.Second, Run: func(ctx context.Context) error { return jobs.SendOutbox(ctx, deps, senders) }},
+		{Name: "payments.expire", Every: time.Minute, Run: billingService.ExpirePayments},
+		{Name: "payments.recheck", Every: 2 * time.Minute, Run: billingService.RecheckPending},
+		{Name: "bookings.expire", Every: 5 * time.Minute, Run: bookingService.Expire},
+		{Name: "announcements.send", Every: time.Minute, Run: settingsService.SendDueAnnouncements},
+		{Name: "reminders.h1", At: "10:00", Run: jobs.Reminders(deps, "reminder_h1", 1)},
+		{Name: "followup.h3", At: "10:00", Run: jobs.Reminders(deps, "followup_h3", -3)},
+		{Name: "cash.handover_overdue", At: "08:00", Run: cashService.RemindOverdue},
+		{Name: "packages.expire", At: "00:30", Run: func(ctx context.Context) error { return deps.Q.ExpirePackages(ctx) }},
+		{Name: "points.expire", At: "00:30", Run: func(ctx context.Context) error { return deps.Q.ExpirePoints(ctx) }},
+		{Name: "notifications.cleanup", At: "03:00", Run: func(ctx context.Context) error {
+			days := 90
+			_, _ = deps.ConfigValue(ctx, "notification_retention_days", &days)
+			return deps.Q.CleanupNotifications(ctx, int32(days))
+		}},
+		{Name: "settlement.import", At: "07:00", Run: reportService.ImportSettlements},
+	})
 
 	srv := &http.Server{
 		Addr:    ":" + cfg.Port,

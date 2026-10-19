@@ -18,12 +18,24 @@ import (
 	"github.com/onelotuspt/api/internal/staff"
 )
 
+// Handler: efek keputusan untuk jenis approval dari modul lain (diskon, refund, …). Dipanggil dalam transaksi.
+type Handler func(ctx context.Context, q *db.Queries, a db.Approval, approve bool) error
+
 type Service struct {
-	d     *app.Deps
-	staff *staff.Service
+	d        *app.Deps
+	staff    *staff.Service
+	handlers map[db.ApprovalType]Handler
 }
 
-func New(d *app.Deps, st *staff.Service) *Service { return &Service{d: d, staff: st} }
+func New(d *app.Deps, st *staff.Service) *Service {
+	return &Service{d: d, staff: st, handlers: map[db.ApprovalType]Handler{
+		// Selisih kas cukup dicatat keputusannya (tidak mengubah data kas).
+		db.ApprovalTypeCashDifference: func(context.Context, *db.Queries, db.Approval, bool) error { return nil },
+	}}
+}
+
+// Handle mendaftarkan efek keputusan untuk satu jenis approval.
+func (s *Service) Handle(t db.ApprovalType, h Handler) { s.handlers[t] = h }
 
 type ListInput struct {
 	Status, Type *string
@@ -107,8 +119,13 @@ func (s *Service) Decide(ctx context.Context, id uuid.UUID, approve bool, reason
 				return err
 			}
 		default:
-			// TODO(workshop): refund, diskon manual, komisi, selisih kas, latihan, transfer (fase 2).
-			return apperr.ErrNotImpl
+			h := s.handlers[a.Type]
+			if h == nil {
+				return apperr.ErrNotImpl
+			}
+			if err := h(ctx, q, a, approve); err != nil {
+				return err
+			}
 		}
 		decided, err := q.DecideApproval(ctx, db.DecideApprovalParams{ID: id, Status: status, DecidedBy: &p.ID, Reason: reasonPtr})
 		if err != nil {

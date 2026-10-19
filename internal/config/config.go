@@ -25,6 +25,17 @@ type Config struct {
 	JWTSecret     string
 	// OTPDevLog: kode OTP pasien hanya ditulis ke log sampai penyedia WhatsApp dipilih (workshop §18).
 	OTPDevLog bool
+	// Supabase Storage (§12): URL proyek + service_role key (hanya di server). Kosong = unggah dinonaktifkan.
+	SupabaseURL        string
+	SupabaseServiceKey string
+
+	// Tripay (§10). Kosong = QRIS/VA/e-wallet/link nonaktif (tunai/transfer tetap jalan).
+	TripayAPIKey, TripayPrivateKey, TripayMerchantCode string
+	TripayProduction                                   bool
+	TripayCustomerEmail                                string
+	// Penyedia WA & push menunggu workshop (§18 no. 7): "log" = hanya dicatat di log; kosong = antre saja.
+	WAProvider, PushProvider string
+	WAWebhookSecret          string
 }
 
 func Load() (*Config, error) {
@@ -49,6 +60,16 @@ func Load() (*Config, error) {
 		JWTPrivateKey:              env("JWT_PRIVATE_KEY", ""),
 		JWTSecret:                  env("JWT_SECRET", ""),
 		OTPDevLog:                  env("MOBILE_OTP_DEV_LOG", "false") == "true",
+		SupabaseURL:                strings.TrimRight(env("SUPABASE_URL", "https://nycuvpbvozmihdnjstrl.supabase.co"), "/"),
+		SupabaseServiceKey:         env("SUPABASE_SERVICE_ROLE_KEY", ""),
+		TripayAPIKey:               env("TRIPAY_API_KEY", ""),
+		TripayPrivateKey:           env("TRIPAY_PRIVATE_KEY", ""),
+		TripayMerchantCode:         env("TRIPAY_MERCHANT_CODE", ""),
+		TripayProduction:           env("TRIPAY_PRODUCTION", "false") == "true",
+		TripayCustomerEmail:        env("TRIPAY_CUSTOMER_EMAIL", ""),
+		WAProvider:                 env("WA_PROVIDER", ""),
+		PushProvider:               env("PUSH_PROVIDER", ""),
+		WAWebhookSecret:            env("WA_WEBHOOK_SECRET", ""),
 	}, nil
 }
 

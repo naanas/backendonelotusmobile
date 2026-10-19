@@ -104,6 +104,11 @@ func (s *Service) auditLogin(ctx context.Context, staffID *uuid.UUID, username s
 		ActorType: "public", ActorID: staffID, Meta: map[string]any{"username": username, "reason": reason, "ok": ok}})
 }
 
+// IssueSession: sesi refresh baru untuk subjek (dipakai login pasien OTP).
+func (s *Service) IssueSession(ctx context.Context, q *db.Queries, subjectType string, subjectID uuid.UUID, in LoginInput) (*Tokens, error) {
+	return s.newSession(ctx, q, subjectType, subjectID, in)
+}
+
 func (s *Service) newSession(ctx context.Context, q *db.Queries, subjectType string, subjectID uuid.UUID, in LoginInput) (*Tokens, error) {
 	refresh, hash, err := authn.NewRefreshToken()
 	if err != nil {
@@ -166,6 +171,8 @@ func (s *Service) Refresh(ctx context.Context, refresh string) (*Tokens, error) 
 			return nil, apperr.ErrInactive
 		}
 		mustChange = st.MustChangePassword
+	} else if acc, err := s.d.Q.GetPatientAccount(ctx, sess.SubjectID); err != nil || acc.DeletedAt != nil {
+		return nil, apperr.ErrAuthExpired
 	}
 	newRefresh, newHash, err := authn.NewRefreshToken()
 	if err != nil {
@@ -354,9 +361,20 @@ func (s *Service) Authenticate(ctx context.Context, claims *authn.Claims, branch
 	if err != nil {
 		return nil, apperr.ErrAuthExpired
 	}
+	if claims.Type == authn.SubjectPatient {
+		sess, err := s.d.Q.GetActiveAuthSession(ctx, sid)
+		if err != nil || sess.SubjectID != subID {
+			return nil, apperr.ErrAuthExpired
+		}
+		acc, err := s.d.Q.GetPatientAccount(ctx, subID)
+		if err != nil || acc.DeletedAt != nil {
+			return nil, apperr.ErrAuthExpired
+		}
+		return &principal.Principal{Type: authn.SubjectPatient, ID: subID, SessionID: sid, PatientID: acc.PatientID,
+			DeviceID: principal.MetaFrom(ctx).DeviceID}, nil
+	}
 	if claims.Type != authn.SubjectStaff {
-		// Token pasien: fase 3.
-		return &principal.Principal{Type: authn.SubjectPatient, ID: subID, SessionID: sid}, nil
+		return nil, apperr.ErrAuthExpired
 	}
 	now := s.d.Now()
 	s.cache.mu.Lock()
