@@ -14,12 +14,18 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/onelotuspt/api/internal/auth"
+	"github.com/onelotuspt/api/internal/app"
+	approvalsvc "github.com/onelotuspt/api/internal/approvals"
+	authsvc "github.com/onelotuspt/api/internal/auth"
 	"github.com/onelotuspt/api/internal/config"
 	"github.com/onelotuspt/api/internal/handler"
+	apihttp "github.com/onelotuspt/api/internal/http"
 	"github.com/onelotuspt/api/internal/middleware"
-	"github.com/onelotuspt/api/internal/mobile"
+	"github.com/onelotuspt/api/internal/notify"
+	"github.com/onelotuspt/api/internal/platform/authn"
 	"github.com/onelotuspt/api/internal/repository"
+	staffsvc "github.com/onelotuspt/api/internal/staff"
+	"github.com/onelotuspt/api/internal/webauth"
 )
 
 func main() {
@@ -28,7 +34,7 @@ func main() {
 		log.Fatalf("config: %v", err)
 	}
 
-	auth.SetSessionDuration(time.Duration(cfg.AdminSessionExpiresMinutes) * time.Minute)
+	webauth.SetSessionDuration(time.Duration(cfg.AdminSessionExpiresMinutes) * time.Minute)
 
 	ctx := context.Background()
 
@@ -131,23 +137,37 @@ func main() {
 		}
 	}
 
-	// API aplikasi One Lotus Mobile (staf & pasien) — kontrak: onelotusmobile/docs/api-kontrak.md
-	mobileCfg := mobile.Config{
-		MinAppVersion:    cfg.MobileMinAppVersion,
-		Maintenance:      cfg.MobileMaintenance,
-		MaintenanceUntil: cfg.MobileMaintenanceUntil,
-		TokenTTL:         time.Duration(cfg.MobileTokenTTLDays) * 24 * time.Hour,
-		PolicyVersion:    cfg.MobilePolicyVersion,
+	// One Lotus API v1 (docs/backend-spec.md, docs/openapi.yaml): router chi; website company profile
+	// (gin, /api/v1/*) dipasang di bawah /api apa adanya.
+	var signer *authn.Signer
+	if cfg.JWTPrivateKey != "" {
+		if signer, err = authn.NewSigner(cfg.JWTPrivateKey, time.Now); err != nil {
+			log.Fatalf("jwt: %v", err)
+		}
+	} else {
+		if cfg.JWTSecret == "" {
+			log.Fatal("set JWT_PRIVATE_KEY (base64 seed Ed25519) atau JWT_SECRET")
+		}
+		log.Println("WARNING: JWT_PRIVATE_KEY kosong — kunci JWT diturunkan dari JWT_SECRET (hanya untuk pengembangan)")
+		signer = authn.SignerFromSecret(cfg.JWTSecret, time.Now)
 	}
-	if cfg.MobileOTPDevLog {
+	deps := app.New(pool, signer, time.Now)
+	deps.OTPDevLog = cfg.OTPDevLog
+	if cfg.OTPDevLog {
 		log.Println("WARNING: MOBILE_OTP_DEV_LOG aktif — kode OTP pasien ditulis ke log, jangan dipakai di produksi")
-		mobileCfg.OTPSender = mobile.LogOTPSender{}
 	}
-	mobile.Register(r, pool, mobileCfg)
+	authService := authsvc.New(deps)
+	staffService := staffsvc.New(deps, authService.Forget)
+	router := apihttp.NewRouter(deps, apihttp.Services{
+		Auth:      authService,
+		Staff:     staffService,
+		Approvals: approvalsvc.New(deps, staffService),
+		Notify:    &notify.Service{Q: deps.Q},
+	}, map[string]http.Handler{"/api": r})
 
 	srv := &http.Server{
 		Addr:    ":" + cfg.Port,
-		Handler: r,
+		Handler: router,
 	}
 
 	go func() {
@@ -181,7 +201,7 @@ func bootstrapAdmin(ctx context.Context, repo *repository.Repository, cfg *confi
 		log.Println("no admin user found — set ADMIN_EMAIL and ADMIN_PASSWORD in .env to create one")
 		return nil
 	}
-	hash, err := auth.HashPassword(cfg.AdminPassword)
+	hash, err := webauth.HashPassword(cfg.AdminPassword)
 	if err != nil {
 		return err
 	}

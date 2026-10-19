@@ -6,7 +6,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/joho/godotenv"
 )
@@ -20,14 +19,12 @@ type Config struct {
 	AdminName                  string
 	AdminSessionExpiresMinutes int
 
-	// Aplikasi One Lotus Mobile (/v1)
-	MobileMinAppVersion    string
-	MobileMaintenance      bool
-	MobileMaintenanceUntil *time.Time
-	MobileTokenTTLDays     int
-	// Masuk pasien: kode OTP hanya ditulis ke log (pengembangan) sampai penyedia WhatsApp dipilih.
-	MobileOTPDevLog     bool
-	MobilePolicyVersion string
+	// One Lotus API v1 (docs/backend-spec.md). Versi minimum & pemeliharaan dibaca dari tabel app_config.
+	// JWTPrivateKey: base64 seed Ed25519; bila kosong diturunkan dari JWTSecret (hanya pengembangan).
+	JWTPrivateKey string
+	JWTSecret     string
+	// OTPDevLog: kode OTP pasien hanya ditulis ke log sampai penyedia WhatsApp dipilih (workshop §18).
+	OTPDevLog bool
 }
 
 func Load() (*Config, error) {
@@ -49,12 +46,9 @@ func Load() (*Config, error) {
 		AdminPassword:              env("ADMIN_PASSWORD", ""),
 		AdminName:                  env("ADMIN_NAME", "Admin One Lotus"),
 		AdminSessionExpiresMinutes: envInt("ADMIN_SESSION_EXPIRES_MINUTES", 480),
-		MobileMinAppVersion:        env("MOBILE_MIN_APP_VERSION", "1.0.0"),
-		MobileMaintenance:          env("MOBILE_MAINTENANCE", "false") == "true",
-		MobileMaintenanceUntil:     envTime("MOBILE_MAINTENANCE_UNTIL"),
-		MobileTokenTTLDays:         envInt("MOBILE_TOKEN_TTL_DAYS", 90),
-		MobileOTPDevLog:            env("MOBILE_OTP_DEV_LOG", "false") == "true",
-		MobilePolicyVersion:        env("MOBILE_POLICY_VERSION", "2026-10"),
+		JWTPrivateKey:              env("JWT_PRIVATE_KEY", ""),
+		JWTSecret:                  env("JWT_SECRET", ""),
+		OTPDevLog:                  env("MOBILE_OTP_DEV_LOG", "false") == "true",
 	}, nil
 }
 
@@ -76,15 +70,6 @@ func envInt(key string, fallback int) int {
 		return fallback
 	}
 	return n
-}
-
-// envTime membaca waktu RFC3339, mis. 2026-10-08T22:00:00+07:00.
-func envTime(key string) *time.Time {
-	t, err := time.Parse(time.RFC3339, env(key, ""))
-	if err != nil {
-		return nil
-	}
-	return &t
 }
 
 func resolveDatabaseURL() (string, error) {
