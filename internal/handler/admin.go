@@ -7,7 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/onelotuspt/api/internal/auth"
+	"github.com/onelotuspt/api/internal/webauth"
 	"github.com/onelotuspt/api/internal/models"
 )
 
@@ -28,18 +28,18 @@ func (h *Handler) AdminLogin(c *gin.Context) {
 		return
 	}
 
-	if err := auth.CheckPassword(hash, req.Password); err != nil {
+	if err := webauth.CheckPassword(hash, req.Password); err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "email atau password salah"})
 		return
 	}
 
-	token, err := auth.GenerateToken(admin.ID, admin.Email, admin.Name)
+	token, err := webauth.GenerateToken(admin.ID, admin.Email, admin.Name)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "token generation failed"})
 		return
 	}
 
-	expiresAt := time.Now().Add(auth.SessionDuration())
+	expiresAt := time.Now().Add(webauth.SessionDuration())
 
 	c.JSON(http.StatusOK, gin.H{
 		"token":      token,

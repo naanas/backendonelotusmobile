@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/onelotuspt/api/internal/auth"
+	"github.com/onelotuspt/api/internal/webauth"
 )
 
 func AdminAuth() gin.HandlerFunc {
@@ -16,7 +16,7 @@ func AdminAuth() gin.HandlerFunc {
 			return
 		}
 		token := strings.TrimPrefix(header, "Bearer ")
-		claims, err := auth.ParseToken(token)
+		claims, err := webauth.ParseToken(token)
 		if err != nil {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid token"})
 			return
