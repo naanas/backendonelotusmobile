@@ -95,6 +95,19 @@ func (s *Service) owner(ctx context.Context, q *db.Queries, ownerType string, ow
 			}
 		}
 		return ownerID, p.BranchID, nil
+	case "payment":
+		// Bukti transfer manual: owner_id = id tagihan (KS-10 Transfer).
+		inv, err := q.GetInvoice(ctx, ownerID)
+		if app.IsNoRows(err) || (err == nil && !p.InBranch(inv.BranchID)) {
+			return uuid.Nil, uuid.Nil, apperr.NotFound("Tagihan tidak ditemukan.")
+		}
+		if err != nil {
+			return uuid.Nil, uuid.Nil, err
+		}
+		if !p.Can(principal.PaymentsCreate) && !p.Can(principal.PaymentsVerifyTransfer) && !p.Can(principal.TransitionStartFinish) {
+			return uuid.Nil, uuid.Nil, apperr.Forbidden("")
+		}
+		return inv.PatientID, inv.BranchID, nil
 	case "intake":
 		// Rontgen dari form WB-01 yang belum diproses: kasir/owner cabang.
 		if write || !p.Can(principal.IntakeProcess) {
@@ -120,7 +133,7 @@ func (s *Service) RequestUpload(ctx context.Context, in Request) (*Ticket, error
 	if !okMime {
 		f["mime"] = "Jenis file tidak didukung."
 	}
-	if !db.AttachmentKind(in.Kind).Valid() || in.Kind == "transfer_proof" {
+	if !db.AttachmentKind(in.Kind).Valid() || (in.Kind == "transfer_proof") != (in.OwnerType == "payment") {
 		f["kind"] = "Jenis lampiran tidak dikenal."
 	}
 	if in.SizeBytes <= 0 || in.SizeBytes > maxClinicalBytes {
@@ -153,8 +166,12 @@ func (s *Service) RequestUpload(ctx context.Context, in Request) (*Ticket, error
 	if in.OwnerType == "patient" {
 		sessionPart = "profile"
 	}
+	bucket := clinicalBucketName
 	object := patientID.String() + "/" + sessionPart + "/" + id.String() + "." + ext
-	url, err := s.st.SignUpload(ctx, clinicalBucketName, object)
+	if in.OwnerType == "payment" {
+		bucket, object = "payments", in.OwnerID.String()+"/"+id.String()+"."+ext
+	}
+	url, err := s.st.SignUpload(ctx, bucket, object)
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +181,7 @@ func (s *Service) RequestUpload(ctx context.Context, in Request) (*Ticket, error
 		dur = &d
 	}
 	a, err := q.CreateAttachment(ctx, db.CreateAttachmentParams{ID: id, OwnerType: ownerType, OwnerID: in.OwnerID,
-		Kind: db.AttachmentKind(in.Kind), StoragePath: clinicalBucketName + "/" + object, Mime: in.Mime, SizeBytes: in.SizeBytes,
+		Kind: db.AttachmentKind(in.Kind), StoragePath: bucket + "/" + object, Mime: in.Mime, SizeBytes: in.SizeBytes,
 		DurationSec: dur, UploadedByType: db.SubjectTypeStaff, UploadedBy: &p.ID})
 	if err != nil {
 		if strings.Contains(err.Error(), "23505") {

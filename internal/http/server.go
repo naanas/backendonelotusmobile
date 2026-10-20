@@ -103,6 +103,10 @@ func NewRouter(d *app.Deps, svc Services, bus *events.Bus, waSecret string, moun
 		})
 		// SSE perlu streaming langsung (menimpa rute strict GET /v1/events).
 		r.Get("/v1/events", s.events)
+		// Di luar spec: tagihan sebuah sesi (kartu sesi KS-01/TR-10 → KS-09/TR-10).
+		r.Get("/v1/sessions/{id}/invoice", s.sessionInvoice)
+		// Di luar spec: signed URL foto bukti transfer (KS-15).
+		r.Get("/v1/payments/{id}/proof", s.paymentProof)
 	})
 	r.NotFound(func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		apperr.Write(w, r, apperr.NotFound("Alamat API tidak dikenal."))

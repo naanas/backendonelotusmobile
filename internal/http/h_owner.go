@@ -58,7 +58,9 @@ func (s *Server) GetStaff(ctx context.Context, _ api.GetStaffRequestObject) (api
 	if err != nil {
 		return nil, err
 	}
-	if !p.Can(principal.StaffManage) && !p.Can(principal.SessionsReadAll) {
+	// Terapis: daftar kasir cabang untuk serah terima kas (TR-11).
+	cashiersOnly := !p.Can(principal.StaffManage) && !p.Can(principal.SessionsReadAll)
+	if cashiersOnly && !p.HasRole(principal.Therapist) {
 		return nil, apperr.Forbidden("")
 	}
 	list, err := s.svc.Staff.List(ctx)
@@ -68,7 +70,11 @@ func (s *Server) GetStaff(ctx context.Context, _ api.GetStaffRequestObject) (api
 	out := make([]api.Staff, 0, len(list))
 	for _, m := range list {
 		if !p.Can(principal.StaffManage) {
-			if m.Status != db.RecordStatusActive || !therapistIn(m, p.BranchID) {
+			want := db.StaffRoleTherapist
+			if cashiersOnly {
+				want = db.StaffRoleCashier
+			}
+			if m.Status != db.RecordStatusActive || !hasRoleIn(m, p.BranchID, want) {
 				continue
 			}
 			m.Phone, m.LastLoginAt = nil, nil
@@ -340,9 +346,9 @@ func (s *Server) PutMeNotificationSettings(ctx context.Context, req api.PutMeNot
 	return api.PutMeNotificationSettings200JSONResponse{Data: out}, nil
 }
 
-func therapistIn(m staff.Member, branch uuid.UUID) bool {
+func hasRoleIn(m staff.Member, branch uuid.UUID, role db.StaffRole) bool {
 	for _, r := range m.Roles {
-		if r.BranchID == branch && r.Role == db.StaffRoleTherapist {
+		if r.BranchID == branch && r.Role == role {
 			return true
 		}
 	}

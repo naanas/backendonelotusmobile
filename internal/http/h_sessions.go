@@ -243,12 +243,16 @@ func (s *Server) PostSessionsBulkReassign(ctx context.Context, req api.PostSessi
 }
 
 func (s *Server) GetSlots(ctx context.Context, req api.GetSlotsRequestObject) (api.GetSlotsResponseObject, error) {
-	if _, err := asStaff(ctx); err != nil { // TODO(fase 3): slot untuk token pasien
-		return nil, err
+	p := principal.From(ctx)
+	if !p.IsStaff() && !p.IsPatient() {
+		return nil, apperr.Forbidden("")
 	}
 	pr := req.Params
 	if pr.ServiceId == nil {
 		return nil, apperr.Field("service_id", "Pilih layanan.")
+	}
+	if p.IsPatient() && pr.BranchId == nil {
+		return nil, apperr.Field("branch_id", "Pilih cabang.")
 	}
 	day := s.d.Now().In(sessions.Jakarta)
 	if pr.Date != nil {

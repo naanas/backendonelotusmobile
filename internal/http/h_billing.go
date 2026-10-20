@@ -8,6 +8,7 @@ import (
 	nethttp "net/http"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 	"github.com/onelotuspt/api/internal/billing"
@@ -658,4 +659,60 @@ func (s *Server) events(w nethttp.ResponseWriter, r *nethttp.Request) {
 			fl.Flush()
 		}
 	}
+}
+
+// GET /v1/sessions/{id}/invoice (tambahan): {"data": Invoice|null}.
+func (s *Server) sessionInvoice(w nethttp.ResponseWriter, r *nethttp.Request) {
+	ctx := r.Context()
+	if p := principal.From(ctx); !p.IsStaff() {
+		apperr.Write(w, r, apperr.ErrAuthExpired)
+		return
+	}
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperr.Write(w, r, apperr.NotFound("Sesi tidak ditemukan."))
+		return
+	}
+	var data any
+	d, err := s.svc.Billing.BySession(ctx, id)
+	switch e := err.(type) {
+	case nil:
+		data = s.invoiceOut(ctx, d)
+	case *apperr.Error:
+		if e.Code != "not_found" {
+			apperr.Write(w, r, err)
+			return
+		}
+	default:
+		apperr.Write(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+}
+
+// GET /v1/payments/{id}/proof (tambahan): {"data": {"url", "expires_at"}} foto bukti transfer manual.
+func (s *Server) paymentProof(w nethttp.ResponseWriter, r *nethttp.Request) {
+	ctx := r.Context()
+	if p := principal.From(ctx); !p.Can(principal.PaymentsVerifyTransfer) {
+		apperr.Write(w, r, apperr.Forbidden(""))
+		return
+	}
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperr.Write(w, r, apperr.NotFound("Pembayaran tidak ditemukan."))
+		return
+	}
+	pay, err := s.d.Q.GetPayment(ctx, id)
+	if err != nil || pay.ProofAttachmentID == nil {
+		apperr.Write(w, r, apperr.NotFound("Bukti transfer tidak ditemukan."))
+		return
+	}
+	url, exp, err := s.svc.Uploads.URL(ctx, *pay.ProofAttachmentID)
+	if err != nil {
+		apperr.Write(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"url": url, "expires_at": exp.UTC()}})
 }
