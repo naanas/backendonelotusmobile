@@ -51,7 +51,7 @@ Stack: chi + oapi-codegen (strict) + pgx + sqlc. `go generate`: lihat `internal/
 ## Env baru (Render)
 `JWT_PRIVATE_KEY` (base64 seed Ed25519), `SUPABASE_URL` (default proyek nycuvpbvozmihdnjstrl), `SUPABASE_SERVICE_ROLE_KEY`,
 `TRIPAY_API_KEY` / `TRIPAY_PRIVATE_KEY` / `TRIPAY_MERCHANT_CODE` / `TRIPAY_PRODUCTION` (kosong = non-tunai nonaktif),
-`TRIPAY_CUSTOMER_EMAIL`, `WA_PROVIDER` & `PUSH_PROVIDER` (`log` = hanya dicatat; penyedia asli menunggu workshop),
+`TRIPAY_CUSTOMER_EMAIL`, `WA_PROVIDER` (`log` | `fonnte` + `FONNTE_TOKEN`; `WA_ALLOWLIST` = nomor uji saja, kosong = semua) & `PUSH_PROVIDER` (`log`),
 `WA_WEBHOOK_SECRET`, `MOBILE_OTP_DEV_LOG` (hanya dev).
 
 ## TODO(workshop) yang tersentuh fase 2–3

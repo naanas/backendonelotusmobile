@@ -232,8 +232,24 @@ func main() {
 
 	// Job terjadwal (§15) di dalam proses.
 	var senders []jobs.Sender
-	if cfg.WAProvider == "log" {
+	switch {
+	case cfg.WAProvider == "log":
 		senders = append(senders, jobs.LogSender{Ch: db.ChannelWhatsapp})
+	case cfg.WAProvider == "fonnte" && cfg.FonnteToken != "":
+		allow := map[string]bool{}
+		for _, n := range strings.Split(cfg.WAAllowlist, ",") {
+			if n = jobs.NormalizePhone(n); n != "" {
+				allow[n] = true
+			}
+		}
+		if len(allow) > 0 {
+			log.Printf("WA via Fonnte hanya ke %d nomor WA_ALLOWLIST", len(allow))
+		} else {
+			log.Println("WA via Fonnte ke SEMUA pasien (WA_ALLOWLIST kosong)")
+		}
+		senders = append(senders, jobs.FonnteSender{Token: cfg.FonnteToken, Q: deps.Q, Allow: allow})
+	case cfg.WAProvider == "fonnte":
+		log.Println("WARNING: WA_PROVIDER=fonnte tapi FONNTE_TOKEN kosong — WhatsApp tidak dikirim")
 	}
 	if cfg.PushProvider == "log" {
 		senders = append(senders, jobs.LogSender{Ch: db.ChannelPush})
