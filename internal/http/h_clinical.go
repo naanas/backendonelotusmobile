@@ -407,6 +407,18 @@ func branchOut(b catalog.Branch, withToken bool) api.Branch {
 }
 
 func (s *Server) GetBranches(ctx context.Context, _ api.GetBranchesRequestObject) (api.GetBranchesResponseObject, error) {
+	// Pasien (booking PS-08): cabang aktif tanpa ruang.
+	if principal.From(ctx).IsPatient() {
+		rows, err := s.d.Q.ActiveBranches(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]api.Branch, len(rows))
+		for i, b := range rows {
+			out[i] = branchOut(catalog.Branch{Branch: b, Rooms: []db.Room{}}, false)
+		}
+		return api.GetBranches200JSONResponse{Data: out, Page: api.PageInfo{}}, nil
+	}
 	if _, err := asStaff(ctx); err != nil {
 		return nil, err
 	}

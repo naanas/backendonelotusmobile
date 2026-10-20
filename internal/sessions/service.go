@@ -75,7 +75,8 @@ func (s *Service) branch(p *principal.Principal, b *uuid.UUID) (uuid.UUID, error
 	if b == nil {
 		return p.BranchID, nil
 	}
-	if !p.InBranch(*b) {
+	// Pasien boleh melihat slot cabang mana pun (booking PS-08); tulis tetap lewat booking.
+	if !p.InBranch(*b) && !p.IsPatient() {
 		return uuid.Nil, apperr.Forbidden("Kamu tidak terdaftar di cabang ini.")
 	}
 	return *b, nil

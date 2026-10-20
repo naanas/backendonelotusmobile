@@ -40,7 +40,13 @@ Stack: chi + oapi-codegen (strict) + pgx + sqlc. `go generate`: lihat `internal/
 | Lapisan data ke kontrak v1 (branch `spec-v1`): JWT + refresh otomatis saat 401, `X-Device-Id`/`X-Branch-Id`, error envelope, paging kursor, Idempotency-Key & If-Match di outbox | ✓ |
 | Adaptor `lib/data/api/v1.dart`: model UI lama tetap, status sesi + status tagihan → status tampilan, area tubuh `slug:sisi` ↔ `area_code/side/mode` | ✓ |
 | Tes: 95 tes lolos; `test/contract/live_api_test.dart` lolos ke backend lokal (`--dart-define=LIVE_API=...`) | ✓ |
-| Belum: layar fase 2 (tagihan, kas, laporan) tetap `OlUnavailable*`; aplikasi pasien (fase 3) masih memanggil `/v1/pasien/*` lama; unggah lampiran & check-in home visit belum disambungkan di UI | — |
+| Kasir fase 2: tagihan (KS-09), rincian + voucher/diskon/poin, bayar (tunai/QRIS/transfer+bukti/paket/poin/link), struk, refund, jual paket, riwayat transaksi, verifikasi transfer, terima kas terapis, tutup kas, piutang | ✓ |
+| Terapis: check-in GPS home visit, tagih di lokasi, kas dibawa + serah ke kasir, komisi saya, kirim program latihan | ✓ |
+| Owner: laporan (tab), ekspor, audit log, rekonsiliasi, rekap & aturan komisi, layanan (bisa ubah), paket, voucher, poin, template WA, pengingat massal, pengumuman, pustaka latihan; Persetujuan + refund/diskon manual/usulan latihan/selisih kas | ✓ |
+| Pusat notifikasi staf (UM-09) dengan deep link `onelotus://…` → layar sesuai peran | ✓ |
+| Aplikasi pasien (`lib/data/pasien/pasien_app_api.dart`): booking + slot, ubah/batal, bayar online (QRIS/VA/e-wallet, pantau sampai lunas), struk, paket & beli paket, poin & referral, latihan + detail + log, riwayat sesi, notifikasi + preferensi, alamat (titik GPS) | ✓ |
+| Tidak ada lagi layar `OlUnavailable*`; `flutter analyze` bersih, 95 tes lolos | ✓ |
+| Diuji lokal dengan token pasien: cabang, slot, booking → ubah → batal, tagihan/paket/poin/latihan/riwayat/alamat/consent/notifikasi. Belum diuji: Tripay & Storage (belum ada kunci) | — |
 
 ## Env baru (Render)
 `JWT_PRIVATE_KEY` (base64 seed Ed25519), `SUPABASE_URL` (default proyek nycuvpbvozmihdnjstrl), `SUPABASE_SERVICE_ROLE_KEY`,
@@ -61,6 +67,8 @@ captcha website, penyedia WA & push, retensi data saat hapus akun, batas "paket 
 - `GET /v1/branches/{id}/intake-token` (route chi biasa): token QR yang berlaku — spec hanya punya rotate.
 - Daftar blok jam & cuti terapis di aplikasi diambil dari `/v1/therapists/{id}/week` (tidak ada endpoint daftar).
 - Riwayat rekam pasien = `/patients/{id}/sessions` + `/sessions/{id}/record` per sesi (tidak ada daftar rekam per pasien).
+- `GET /v1/slots` & `GET /v1/branches` boleh dipanggil token pasien (booking PS-08): slot wajib `branch_id`, cabang = semua cabang aktif tanpa ruang.
+- `GET /v1/payments/{id}/proof` (route chi biasa, `payments.verify_transfer`): URL bertanda tangan bukti transfer untuk KS-15.
 
 ## Catatan teknis
 - Handler: `internal/http/h_*.go` (method pada `Server`), service per modul `internal/<modul>/service.go`.
