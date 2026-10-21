@@ -55,7 +55,6 @@ const (
 	StaffManage            = "staff.manage"
 	AuditRead              = "audit.read"
 	ApprovalsDecide        = "approvals.decide"
-	IntakeProcess          = "intake.process"
 	ScheduleOwn            = "schedule.own" // blok jam, cuti, minta pindah jadwal (terapis)
 	TemplatesRead          = "templates.read"
 )
@@ -68,14 +67,14 @@ var rolePerms = map[Role][]string{
 		PatientsRead, PatientsContactRead, PatientsWrite, PatientsArchive, PatientsMerge, PatientsRestore,
 		RecordsReadFull, XrayRead, BillingRead, BillingWrite, PaymentsCreate, DiscountManual,
 		PaymentsVerifyTransfer, RefundsCreate, CashRead, CommissionsManage, ReportsRead, ExportsCreate,
-		SettingsManage, StaffManage, AuditRead, ApprovalsDecide, IntakeProcess, TemplatesRead,
+		SettingsManage, StaffManage, AuditRead, ApprovalsDecide, TemplatesRead,
 	},
 	Admin: {
 		SessionsReadAll, SessionsWrite, TransitionArrive, TransitionNoShow, TransitionCancel,
 		PatientsRead, PatientsContactRead, PatientsWrite, PatientsArchive, PatientsMerge, PatientsRestore,
 		RecordsReadFull, XrayRead, BillingRead, BillingWrite, PaymentsCreate, DiscountManual,
 		PaymentsVerifyTransfer, RefundsCreate, CashClose, CashRead, ExportsCreate, SettingsManage,
-		StaffManage, AuditRead, IntakeProcess, TemplatesRead,
+		StaffManage, AuditRead, TemplatesRead,
 	},
 	Therapist: {
 		SessionsReadOwn, SessionsRequestMove, TransitionStartFinish, TransitionNoShow,
@@ -86,7 +85,7 @@ var rolePerms = map[Role][]string{
 		SessionsReadAll, SessionsWrite, TransitionArrive, TransitionNoShow, TransitionCancel,
 		PatientsRead, PatientsContactRead, PatientsWrite, PatientsArchive, RecordsReadSummary,
 		BillingRead, BillingWrite, PaymentsCreate, DiscountManual, PaymentsVerifyTransfer, RefundsCreate,
-		CashClose, CashRead, IntakeProcess, TemplatesRead,
+		CashClose, CashRead, TemplatesRead,
 	},
 }
 

@@ -4,17 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	nethttp "net/http"
-	"time"
-
-	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
 	"github.com/onelotuspt/api/internal/catalog"
 	"github.com/onelotuspt/api/internal/db"
 	"github.com/onelotuspt/api/internal/http/api"
-	"github.com/onelotuspt/api/internal/intake"
 	"github.com/onelotuspt/api/internal/platform/apperr"
 	"github.com/onelotuspt/api/internal/platform/phone"
 	"github.com/onelotuspt/api/internal/platform/principal"
@@ -433,21 +427,6 @@ func (s *Server) GetBranches(ctx context.Context, _ api.GetBranchesRequestObject
 	return api.GetBranches200JSONResponse{Data: out, Page: api.PageInfo{}}, nil
 }
 
-func (s *Server) PostBranchesIdIntakeTokenRotate(ctx context.Context, req api.PostBranchesIdIntakeTokenRotateRequestObject) (api.PostBranchesIdIntakeTokenRotateResponseObject, error) {
-	if _, err := asStaff(ctx); err != nil {
-		return nil, err
-	}
-	tok, err := s.svc.Catalog.RotateIntakeToken(ctx, req.Id)
-	if err != nil {
-		return nil, err
-	}
-	base := "/daftar/"
-	_, _ = s.d.ConfigValue(ctx, "intake_base_url", &base)
-	var out api.PostBranchesIdIntakeTokenRotate200JSONResponse
-	out.Data.Token, out.Data.IntakeUrl = tok, base+tok
-	return out, nil
-}
-
 func templateOut(t db.Template) api.Template {
 	content := map[string]any{}
 	_ = json.Unmarshal(t.Content, &content)
@@ -555,156 +534,4 @@ func (s *Server) GetMeOfflineBundle(ctx context.Context, req api.GetMeOfflineBun
 		return nil, err
 	}
 	return api.GetMeOfflineBundle200JSONResponse{Data: out}, nil
-}
-
-// ---- intake ----
-
-func (s *Server) GetPublicIntakeBranchToken(ctx context.Context, req api.GetPublicIntakeBranchTokenRequestObject) (api.GetPublicIntakeBranchTokenResponseObject, error) {
-	info, err := s.svc.Intake.BranchInfo(ctx, req.BranchToken)
-	if err != nil {
-		return nil, err
-	}
-	var out api.GetPublicIntakeBranchToken200JSONResponse
-	out.Data.BranchName, out.Data.PolicyVersion, out.Data.PolicyUrl = info.Name, info.PolicyVersion, info.PolicyURL
-	return out, nil
-}
-
-func (s *Server) PostPublicIntakeUploads(ctx context.Context, req api.PostPublicIntakeUploadsRequestObject) (api.PostPublicIntakeUploadsResponseObject, error) {
-	b := req.Body
-	if b == nil {
-		return nil, apperr.ErrBadRequest
-	}
-	a, url, exp, err := s.svc.Intake.PublicUpload(ctx, b.BranchToken, b.Mime, int64(b.SizeBytes))
-	if err != nil {
-		return nil, err
-	}
-	return api.PostPublicIntakeUploads201JSONResponse{Data: api.UploadTicket{AttachmentId: a.ID, UploadUrl: url, Method: ptr(api.PUT),
-		Headers: &map[string]string{"Content-Type": a.Mime}, ExpiresAt: ptr(exp.UTC())}}, nil
-}
-
-func intakePayload(b *api.IntakeSubmissionInput) intake.Payload {
-	p := intake.Payload{Name: b.Name, BirthDate: b.BirthDate.Format("2006-01-02"), BirthPlace: b.BirthPlace, Gender: string(b.Gender),
-		Phone: b.Phone, Address: b.Address, Occupation: b.Occupation, Hobby: b.Hobby, HeightCm: b.HeightCm, WeightKg: f64(b.WeightKg),
-		Complaint: b.Complaint, Cause: b.Cause, InjuryDurationValue: b.InjuryDurationValue, XrayUploadIDs: deref(b.XrayUploadIds),
-		ConsentJSON: map[string]any{"policy_version": b.Consent.PolicyVersion, "health_data": b.Consent.HealthData,
-			"reminders": b.Consent.Reminders, "promo": deref(b.Consent.Promo)}}
-	if b.InjuryDurationUnit != nil {
-		p.InjuryDurationUnit = ptr(string(*b.InjuryDurationUnit))
-	}
-	return p
-}
-
-func (s *Server) PostPublicIntake(ctx context.Context, req api.PostPublicIntakeRequestObject) (api.PostPublicIntakeResponseObject, error) {
-	b := req.Body
-	if b == nil {
-		return nil, apperr.ErrBadRequest
-	}
-	row, err := s.svc.Intake.Submit(ctx, b.BranchToken, intakePayload(b))
-	if err != nil {
-		return nil, err
-	}
-	return api.PostPublicIntake201JSONResponse{Data: api.IntakeReceipt{QueueNumber: row.QueueNumber, SubmittedAt: ptr(row.SubmittedAt.UTC())}}, nil
-}
-
-func (s *Server) GetIntake(ctx context.Context, req api.GetIntakeRequestObject) (api.GetIntakeResponseObject, error) {
-	if _, err := asStaff(ctx); err != nil {
-		return nil, err
-	}
-	items, info, err := s.svc.Intake.List(ctx, req.Params.Status, nil, nil)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]api.IntakeSubmission, len(items))
-	for i, it := range items {
-		pl := it.Payload
-		bd, _ := time.Parse("2006-01-02", pl.BirthDate)
-		in := api.IntakeSubmissionInput{Name: pl.Name, BirthDate: openapi_types.Date{Time: bd}, BirthPlace: pl.BirthPlace,
-			Gender: api.IntakeSubmissionInputGender(pl.Gender), Phone: pl.Phone, Address: pl.Address, Occupation: pl.Occupation,
-			Hobby: pl.Hobby, HeightCm: pl.HeightCm, WeightKg: f32(pl.WeightKg), Complaint: pl.Complaint, Cause: pl.Cause,
-			InjuryDurationValue: pl.InjuryDurationValue, XrayUploadIds: ptr(pl.XrayUploadIDs)}
-		if pl.InjuryDurationUnit != nil {
-			in.InjuryDurationUnit = ptr(api.IntakeSubmissionInputInjuryDurationUnit(*pl.InjuryDurationUnit))
-		}
-		c := pl.ConsentJSON
-		in.Consent.PolicyVersion, _ = c["policy_version"].(string)
-		in.Consent.HealthData, _ = c["health_data"].(bool)
-		in.Consent.Reminders, _ = c["reminders"].(bool)
-		if !contactAllowed(ctx) {
-			in.Phone, in.Address = phone.Mask(in.Phone), nil
-		}
-		dups := make([]api.DuplicateCandidate, 0, len(it.Duplicates))
-		for _, d := range it.Duplicates {
-			on := make([]api.DuplicateCandidateMatchOn, len(d.MatchOn))
-			for j, m := range d.MatchOn {
-				on[j] = api.DuplicateCandidateMatchOn(m)
-			}
-			r := d.Row
-			dups = append(dups, api.DuplicateCandidate{MatchOn: on, Patient: s.listItem(ctx, listItemSrc{ID: r.ID, Number: r.Number,
-				Name: r.Name, BirthDate: r.BirthDate, Gender: r.Gender, Phone: r.Phone, Archived: r.IsArchived})})
-		}
-		out[i] = api.IntakeSubmission{Id: it.Row.ID, QueueNumber: it.Row.QueueNumber, Status: api.IntakeSubmissionStatus(it.Row.Status),
-			SubmittedAt: ptr(it.Row.SubmittedAt.UTC()), Payload: &in, Duplicates: &dups, PatientId: it.Row.PatientID, Overdue: ptr(it.Overdue)}
-	}
-	return api.GetIntake200JSONResponse{Data: out, Page: pageInfo(info)}, nil
-}
-
-func (s *Server) PostIntakeIdProcess(ctx context.Context, req api.PostIntakeIdProcessRequestObject) (api.PostIntakeIdProcessResponseObject, error) {
-	if _, err := asStaff(ctx); err != nil {
-		return nil, err
-	}
-	b := req.Body
-	if b == nil {
-		return nil, apperr.ErrBadRequest
-	}
-	in := intake.ProcessInput{Action: string(b.Action), ExistingPatientID: b.ExistingPatientId, Reason: b.Reason}
-	if b.Then != nil {
-		in.Then = ptr(string(*b.Then))
-	}
-	if b.Patient != nil {
-		pin, err := patientInput(b.Patient)
-		if err != nil {
-			return nil, err
-		}
-		in.Patient = &pin
-	}
-	res, err := s.svc.Intake.Process(ctx, req.Id, in)
-	if err != nil {
-		return nil, err
-	}
-	var out api.PostIntakeIdProcess200JSONResponse
-	if res.Patient != nil {
-		out.Data.Patient = patientOut(ctx, res.Patient)
-	}
-	if res.Session != nil {
-		out.Data.Session = ptr(s.sessionOut(ctx, res.Session))
-	}
-	return out, nil
-}
-
-// GET /v1/branches/{id}/intake-token (tambahan, bukan dari spec): QR form pendaftaran yang berlaku.
-func (s *Server) getIntakeToken(w nethttp.ResponseWriter, r *nethttp.Request) {
-	ctx := r.Context()
-	p := principal.From(ctx)
-	switch {
-	case !p.IsStaff():
-		apperr.Write(w, r, apperr.ErrAuthExpired)
-		return
-	case p.MustChangePassword:
-		apperr.Write(w, r, apperr.ErrPwChange)
-		return
-	}
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		apperr.Write(w, r, apperr.NotFound("Cabang tidak ditemukan."))
-		return
-	}
-	tok, err := s.svc.Catalog.IntakeToken(ctx, id)
-	if err != nil {
-		apperr.Write(w, r, err)
-		return
-	}
-	base := "/daftar/"
-	_, _ = s.d.ConfigValue(ctx, "intake_base_url", &base)
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"token": tok, "intake_url": base + tok}})
 }

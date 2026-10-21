@@ -802,13 +802,12 @@ func (s *Service) PreviewCampaign(ctx context.Context, in CampaignInput) (*Campa
 
 // SendCampaign: antre WA per penerima (maks 1×/7 hari per pasien untuk template yang sama).
 func (s *Service) SendCampaign(ctx context.Context, in CampaignInput) (uuid.UUID, int, error) {
-	p, err := owner(ctx)
-	if err != nil {
+	if _, err := owner(ctx); err != nil {
 		return uuid.Nil, 0, err
 	}
 	var id uuid.UUID
 	var n int
-	err = s.d.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error {
+	err := s.d.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error {
 		pv, err := s.campaign(ctx, q, in)
 		if err != nil {
 			return err
@@ -816,15 +815,8 @@ func (s *Service) SendCampaign(ctx context.Context, in CampaignInput) (uuid.UUID
 		if len(pv.Recipients) == 0 {
 			return apperr.Conflict("conflict", "Tidak ada penerima.")
 		}
-		seg, _ := json.Marshal(map[string]any{"type": in.Segment, "days": in.Days})
-		excl := in.Exclude
-		if excl == nil {
-			excl = []uuid.UUID{}
-		}
-		if id, err = q.CreateCampaign(ctx, db.CreateCampaignParams{Segment: seg, TemplateID: pv.Template.ID, ExcludedIds: excl,
-			RecipientCount: int32(len(pv.Recipients)), CreatedBy: p.ID}); err != nil {
-			return err
-		}
+		// Tabel campaigns dihapus (migrasi 011): id pengelompokan pesan + ringkasan di audit_logs.
+		id = uuid.New()
 		var content struct {
 			Body string `json:"body"`
 		}

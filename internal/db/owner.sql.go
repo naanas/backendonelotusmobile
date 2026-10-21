@@ -99,32 +99,6 @@ func (q *Queries) CleanupNotifications(ctx context.Context, days int32) error {
 	return err
 }
 
-const createCampaign = `-- name: CreateCampaign :one
-INSERT INTO campaigns (segment, template_id, excluded_ids, recipient_count, created_by, sent_at)
-VALUES ($1, $2, $3, $4, $5, now()) RETURNING id
-`
-
-type CreateCampaignParams struct {
-	Segment        json.RawMessage
-	TemplateID     uuid.UUID
-	ExcludedIds    []uuid.UUID
-	RecipientCount int32
-	CreatedBy      uuid.UUID
-}
-
-func (q *Queries) CreateCampaign(ctx context.Context, arg CreateCampaignParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, createCampaign,
-		arg.Segment,
-		arg.TemplateID,
-		arg.ExcludedIds,
-		arg.RecipientCount,
-		arg.CreatedBy,
-	)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
-}
-
 const createExport = `-- name: CreateExport :one
 INSERT INTO exports (requested_by, report, params, format, include_contacts, reason) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, requested_by, report, params, format, include_contacts, reason, status, file_path, created_at, finished_at
 `

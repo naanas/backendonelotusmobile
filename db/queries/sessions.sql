@@ -157,10 +157,6 @@ UPDATE sessions SET status = sqlc.arg(status),
 WHERE id = sqlc.arg(id)
 RETURNING *;
 
--- name: InsertStatusEvent :exec
-INSERT INTO session_status_events (session_id, from_status, to_status, actor_type, actor_id, reason)
-VALUES ($1, $2, $3, $4, $5, $6);
-
 -- name: CreateRescheduleRequest :one
 INSERT INTO reschedule_requests (session_id, requested_by, reason, proposed_start)
 VALUES ($1, $2, $3, $4) RETURNING *;

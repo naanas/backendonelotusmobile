@@ -1,6 +1,6 @@
 # Katalog endpoint One Lotus API
 
-Dibuat otomatis dari `tools/gen_api.py` — 176 endpoint. Jangan edit manual; ubah generator lalu jalankan ulang.
+Dibuat otomatis dari `tools/gen_api.py` — 173 endpoint. Jangan edit manual; ubah generator lalu jalankan ulang.
 
 Legenda peran: ◐ = terbatas (data milik sendiri / sesuai §7), 👁 = baca saja. Semua respons sukses dibungkus `{"data": …}`; daftar menambah `page`.
 
@@ -16,7 +16,10 @@ Legenda peran: ◐ = terbatas (data milik sendiri / sesuai §7), 👁 = baca saj
 | `POST` | `/v1/auth/staff/password` | Ubah password; sesi di perangkat lain dicabut | staf | UM-12 | 0 |
 | `POST` | `/v1/auth/staff/forgot` | Minta reset ke admin → approval password_reset; respons selalu sama | publik | UM-06 | 0 |
 | `POST` | `/v1/auth/patient/otp` | Kirim OTP WhatsApp (ulang ≥60 dtk, maks 5×/jam) | publik | PS-02, PS-20 | 3 |
-| `POST` | `/v1/auth/patient/verify` | Verifikasi OTP → token + status penautan data | publik | PS-02 | 3 |
+| `POST` | `/v1/auth/patient/otp/verify` | Cek kode OTP (daftar / lupa password) → token verifikasi; kode hangus setelah benar | publik | PS-02 | 3 |
+| `POST` | `/v1/auth/patient/register` | Daftar akun pasien: token verifikasi (purpose=register) + buat password → token + status penautan data | publik | PS-02 | 3 |
+| `POST` | `/v1/auth/patient/login` | Login pasien (nomor HP + password); kunci 5 menit setelah 5× gagal | publik | PS-02 | 3 |
+| `POST` | `/v1/auth/patient/password/reset` | Lupa password: token verifikasi (purpose=reset_password) + password baru; sesi lain dicabut | publik | PS-02 | 3 |
 | `POST` | `/v1/patient/link` | Tautkan akun ke data pasien lama (konfirmasi tanggal lahir, maks 3×) | pasien | PS-03 | 3 |
 | `POST` | `/v1/patient/register` | Daftar pasien baru dari app | pasien | PS-03 | 3 |
 | `GET` | `/v1/me` | Profil staf, peran & cabang, izin efektif | staf | UM-08, UM-11 | 0 |
@@ -53,17 +56,6 @@ Legenda peran: ◐ = terbatas (data milik sendiri / sesuai §7), 👁 = baca saj
 | `GET` | `/v1/patients/{id}/packages` | Paket milik pasien | kasir, owner, terapis◐ | KS-05, KS-10 | 2 |
 | `GET` | `/v1/patients/{id}/points` | Saldo & riwayat poin | kasir, owner | KS-05, KS-10 | 3 |
 
-## Intake QR (WB-01)
-
-| Metode | Path | Fungsi | Peran | Layar | Fase |
-|---|---|---|---|---|---|
-| `GET` | `/v1/public/intake/{branch_token}` | Info cabang untuk form intake | publik | WB-01 | 1 |
-| `POST` | `/v1/public/intake/uploads` | Signed URL unggah foto rontgen (maks 3) | publik | WB-01 | 1 |
-| `POST` | `/v1/public/intake` | Kirim form intake → nomor antrian | publik | WB-01, WB-01b | 1 |
-| `GET` | `/v1/intake` | Daftar intake masuk (polling 10 dtk / push) | kasir, owner | KS-02 | 1 |
-| `POST` | `/v1/intake/{id}/process` | Buat pasien / tautkan ke pasien lama / tolak | kasir, owner | KS-02, ST-08 | 1 |
-| `POST` | `/v1/branches/{id}/intake-token/rotate` | Ganti QR intake cabang | owner | KS-02 | 1 |
-
 ## Jadwal & sesi
 
 | Metode | Path | Fungsi | Peran | Layar | Fase |
@@ -96,7 +88,7 @@ Legenda peran: ◐ = terbatas (data milik sendiri / sesuai §7), 👁 = baca saj
 
 | Metode | Path | Fungsi | Peran | Layar | Fase |
 |---|---|---|---|---|---|
-| `GET` | `/v1/sessions/{id}/record` | Rekam sesi (prefill dari sesi lalu & intake bila belum ada) | terapis, owner👁, kasir👁ringkasan | TR-04, TR-08 | 1 |
+| `GET` | `/v1/sessions/{id}/record` | Rekam sesi (prefill dari sesi lalu bila belum ada) | terapis, owner👁, kasir👁ringkasan | TR-04, TR-08 | 1 |
 | `PUT` | `/v1/sessions/{id}/record` 🔑 | Simpan rekam sesi (upsert, If-Match: version; boleh dari antrean offline) | terapis | TR-04 | 1 |
 | `POST` | `/v1/sessions/{id}/record/send-summary` | Kirim ringkasan ke pasien (tanpa analisa) | terapis | TR-04 | 1 |
 | `POST` | `/v1/sessions/{id}/record/addenda` | Tambah addendum setelah 24 jam | terapis | TR-08 | 1 |
@@ -263,6 +255,6 @@ Legenda peran: ◐ = terbatas (data milik sendiri / sesuai §7), 👁 = baca saj
 |---|---|---|---|---|---|
 | `POST` | `/v1/webhooks/payments/tripay` | Callback Tripay (verifikasi X-Callback-Signature HMAC-SHA256; idempoten per reference) | gateway | — | 2 |
 | `POST` | `/v1/webhooks/whatsapp` | Status kirim pesan WhatsApp | gateway | — | 2 |
-| `GET` | `/v1/events` | Server-Sent Events: payment.updated, intake.new, session.updated (opsional; fallback polling) | staf, pasien | KS-02, KS-10, TR-01 | 2 |
+| `GET` | `/v1/events` | Server-Sent Events: payment.updated, session.updated (opsional; fallback polling) | staf, pasien | KS-02, KS-10, TR-01 | 2 |
 
 🔑 = mendukung/mewajibkan header `Idempotency-Key` (aman diulang dari antrean offline).

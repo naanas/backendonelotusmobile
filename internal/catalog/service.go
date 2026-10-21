@@ -3,8 +3,6 @@ package catalog
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"strings"
 
@@ -131,10 +129,6 @@ func (s *Service) CreateService(ctx context.Context, in ServiceInput) (db.ListSe
 		if err := s.setBranches(ctx, q, sv.ID, branches); err != nil {
 			return err
 		}
-		if err := q.InsertPriceHistory(ctx, db.InsertPriceHistoryParams{ServiceID: sv.ID, Price: sv.Price,
-			PricePerExtraPoint: sv.PricePerExtraPoint, InjurySurcharge: sv.InjurySurcharge, MemberPrice: sv.MemberPrice, ChangedBy: &p.ID}); err != nil {
-			return err
-		}
 		if err := app.Audit(ctx, q, app.AuditEntry{Action: "create", ObjectType: "service", ObjectID: sv.ID.String()}); err != nil {
 			return err
 		}
@@ -171,11 +165,12 @@ func (s *Service) UpdateService(ctx context.Context, id uuid.UUID, in ServiceInp
 		if err != nil {
 			return err
 		}
-		// Harga dikunci di sesi (price_snapshot); riwayat disimpan bila berubah.
+		// Harga dikunci di sesi (price_snapshot); perubahan harga tercatat di audit_logs.
 		if cur.Price != sv.Price || cur.PricePerExtraPoint != sv.PricePerExtraPoint || cur.InjurySurcharge != sv.InjurySurcharge ||
 			deref(cur.MemberPrice) != deref(sv.MemberPrice) || (cur.MemberPrice == nil) != (sv.MemberPrice == nil) {
-			if err := q.InsertPriceHistory(ctx, db.InsertPriceHistoryParams{ServiceID: id, Price: sv.Price,
-				PricePerExtraPoint: sv.PricePerExtraPoint, InjurySurcharge: sv.InjurySurcharge, MemberPrice: sv.MemberPrice, ChangedBy: &p.ID}); err != nil {
+			if err := app.Audit(ctx, q, app.AuditEntry{Action: "price_change", ObjectType: "service", ObjectID: id.String(),
+				Meta: map[string]any{"price": sv.Price, "old_price": cur.Price, "member_price": sv.MemberPrice,
+					"price_per_extra_point": sv.PricePerExtraPoint, "injury_surcharge": sv.InjurySurcharge}}); err != nil {
 				return err
 			}
 		}
@@ -221,43 +216,6 @@ func (s *Service) Branches(ctx context.Context) ([]Branch, error) {
 	return out, nil
 }
 
-// IntakeToken: token QR yang sedang berlaku (KS-02).
-func (s *Service) IntakeToken(ctx context.Context, branchID uuid.UUID) (string, error) {
-	p := principal.From(ctx)
-	if !p.Can(principal.IntakeProcess) || !p.InBranch(branchID) {
-		return "", apperr.Forbidden("")
-	}
-	b, err := s.d.Q.GetBranch(ctx, branchID)
-	if app.IsNoRows(err) {
-		return "", apperr.NotFound("Cabang tidak ditemukan.")
-	}
-	return b.IntakeToken, err
-}
-
-// RotateIntakeToken: QR form pendaftaran (WB-01) lama tidak berlaku lagi.
-func (s *Service) RotateIntakeToken(ctx context.Context, branchID uuid.UUID) (string, error) {
-	p := principal.From(ctx)
-	if !p.Can(principal.SettingsManage) || !p.InBranch(branchID) {
-		return "", apperr.Forbidden("")
-	}
-	b := make([]byte, 12)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	var tok string
-	err := s.d.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error {
-		var err error
-		tok, err = q.RotateIntakeToken(ctx, db.RotateIntakeTokenParams{ID: branchID, IntakeToken: hex.EncodeToString(b)})
-		if app.IsNoRows(err) {
-			return apperr.NotFound("Cabang tidak ditemukan.")
-		}
-		if err != nil {
-			return err
-		}
-		return app.Audit(ctx, q, app.AuditEntry{Action: "rotate_intake_token", ObjectType: "branch", ObjectID: branchID.String(), BranchID: &branchID})
-	})
-	return tok, err
-}
 
 // ---- template ----
 

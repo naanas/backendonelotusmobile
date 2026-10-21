@@ -21,24 +21,23 @@ import (
 	"github.com/onelotuspt/api/internal/app"
 	"github.com/onelotuspt/api/internal/approvals"
 	"github.com/onelotuspt/api/internal/auth"
-	"github.com/onelotuspt/api/internal/catalog"
 	"github.com/onelotuspt/api/internal/billing"
 	"github.com/onelotuspt/api/internal/bookings"
 	"github.com/onelotuspt/api/internal/cash"
+	"github.com/onelotuspt/api/internal/catalog"
 	"github.com/onelotuspt/api/internal/commissions"
 	"github.com/onelotuspt/api/internal/events"
 	"github.com/onelotuspt/api/internal/exercises"
-	"github.com/onelotuspt/api/internal/reports"
-	"github.com/onelotuspt/api/internal/settings"
 	"github.com/onelotuspt/api/internal/http/api"
-	"github.com/onelotuspt/api/internal/intake"
 	"github.com/onelotuspt/api/internal/notify"
 	"github.com/onelotuspt/api/internal/patientapp"
 	"github.com/onelotuspt/api/internal/patients"
 	"github.com/onelotuspt/api/internal/platform/apperr"
 	"github.com/onelotuspt/api/internal/platform/principal"
 	"github.com/onelotuspt/api/internal/records"
+	"github.com/onelotuspt/api/internal/reports"
 	"github.com/onelotuspt/api/internal/sessions"
+	"github.com/onelotuspt/api/internal/settings"
 	"github.com/onelotuspt/api/internal/staff"
 	"github.com/onelotuspt/api/internal/uploads"
 )
@@ -54,7 +53,6 @@ type Services struct {
 	Records   *records.Service
 	Uploads   *uploads.Service
 	Catalog   *catalog.Service
-	Intake    *intake.Service
 
 	Billing     *billing.Service
 	Cash        *cash.Service
@@ -90,8 +88,6 @@ func NewRouter(d *app.Deps, svc Services, bus *events.Bus, waSecret string, moun
 	}
 	r.Group(func(r chi.Router) {
 		r.Use(s.authenticate, s.appGate)
-		// Di luar spec: token QR intake yang sedang berlaku (spec hanya punya rotate) — KS-02 menampilkan QR.
-		r.Get("/v1/branches/{id}/intake-token", s.getIntakeToken)
 		strict := api.NewStrictHandlerWithOptions(s, []api.StrictMiddlewareFunc{s.requireAuth},
 			api.StrictHTTPServerOptions{
 				RequestErrorHandlerFunc:  func(w nethttp.ResponseWriter, r *nethttp.Request, err error) { apperr.Write(w, r, badRequest(err)) },

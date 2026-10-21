@@ -350,7 +350,7 @@ func (s *Service) Create(ctx context.Context, in Input) (*Detail, error) {
 	return out, err
 }
 
-// CreateTx: tambah pasien di transaksi pemanggil (dipakai juga oleh pemrosesan intake). Input sudah divalidasi.
+// CreateTx: tambah pasien di transaksi pemanggil. Input sudah divalidasi.
 func (s *Service) CreateTx(ctx context.Context, q *db.Queries, in Input, consentSource string) (*Detail, error) {
 	p := principal.From(ctx)
 	if !in.ForceCreate {
@@ -394,7 +394,7 @@ func (s *Service) CreateTx(ctx context.Context, q *db.Queries, in Input, consent
 	return s.detail(ctx, q, pt)
 }
 
-// Validate: aturan isian pasien (dipakai intake sebelum CreateTx).
+// Validate: aturan isian pasien (sebelum CreateTx).
 func (s *Service) Validate(in *Input) error { return s.validate(in) }
 
 func (s *Service) InsertConsent(ctx context.Context, q *db.Queries, patientID uuid.UUID, c ConsentInput, source string) error {
@@ -569,7 +569,7 @@ var mergeFields = map[string]func(dst, src *db.Patient){
 // Tabel yang menunjuk pasien dan dipindah ke pasien tujuan saat gabung.
 var mergeRefs = []string{
 	"sessions", "invoices", "injuries", "consents", "legacy_records", "package_ownerships", "points_ledger",
-	"intake_submissions", "bookings", "patient_addresses", "exercise_programs", "voucher_redemptions",
+	"bookings", "patient_addresses", "exercise_programs", "voucher_redemptions",
 }
 
 // Merge menggabungkan pasien sumber ke {targetID}. Sumber tidak dihapus: merged_into_id + diarsipkan.

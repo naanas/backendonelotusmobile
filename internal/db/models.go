@@ -2291,16 +2291,6 @@ func (e UploadStatus) Valid() bool {
 	return false
 }
 
-type AccountDeletionRequest struct {
-	ID               uuid.UUID
-	PatientAccountID uuid.UUID
-	Status           DeletionStatus
-	Note             *string
-	RequestedAt      time.Time
-	ProcessedBy      *uuid.UUID
-	ProcessedAt      *time.Time
-}
-
 type Announcement struct {
 	ID        uuid.UUID
 	Title     string
@@ -2437,22 +2427,10 @@ type Branch struct {
 	CheckinRadiusM     int32
 	TransportRatePerKm int64
 	HomeVisitMaxKm     pgtype.Numeric
-	IntakeToken        string
 	IsActive           bool
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 	Version            int32
-}
-
-type Campaign struct {
-	ID             uuid.UUID
-	Segment        json.RawMessage
-	TemplateID     uuid.UUID
-	ExcludedIds    []uuid.UUID
-	RecipientCount int32
-	CreatedBy      uuid.UUID
-	SentAt         *time.Time
-	CreatedAt      time.Time
 }
 
 type CashClosing struct {
@@ -2643,19 +2621,6 @@ type Injury struct {
 	FirstSeenOn   time.Time
 	ResolvedOn    *time.Time
 	CreatedAt     time.Time
-}
-
-type IntakeSubmission struct {
-	ID          uuid.UUID
-	BranchID    uuid.UUID
-	QueueNumber string
-	Payload     json.RawMessage
-	Status      IntakeStatus
-	PatientID   *uuid.UUID
-	ProcessedBy *uuid.UUID
-	ProcessedAt *time.Time
-	SubmittedAt time.Time
-	Ip          *string
 }
 
 type Invoice struct {
@@ -2867,6 +2832,9 @@ type PatientAccount struct {
 	Phone              string
 	PatientID          *uuid.UUID
 	LinkFailedAttempts int32
+	PasswordHash       *string
+	FailedLoginCount   int32
+	LockedUntil        *time.Time
 	CreatedAt          time.Time
 	LastLoginAt        *time.Time
 	DeletedAt          *time.Time
@@ -3019,17 +2987,6 @@ type ServiceBranch struct {
 	BranchID  uuid.UUID
 }
 
-type ServicePriceHistory struct {
-	ID                 uuid.UUID
-	ServiceID          uuid.UUID
-	Price              int64
-	PricePerExtraPoint int64
-	InjurySurcharge    int64
-	MemberPrice        *int64
-	EffectiveFrom      time.Time
-	ChangedBy          *uuid.UUID
-}
-
 type Session struct {
 	ID                uuid.UUID
 	BranchID          uuid.UUID
@@ -3098,17 +3055,6 @@ type SessionRecordRevision struct {
 	ActorID   uuid.UUID
 	DeviceID  *string
 	At        time.Time
-}
-
-type SessionStatusEvent struct {
-	ID         int64
-	SessionID  uuid.UUID
-	FromStatus NullSessionStatus
-	ToStatus   SessionStatus
-	ActorType  SubjectType
-	ActorID    *uuid.UUID
-	Reason     *string
-	At         time.Time
 }
 
 type Staff struct {

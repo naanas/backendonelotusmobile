@@ -108,12 +108,6 @@ func (s *Service) owner(ctx context.Context, q *db.Queries, ownerType string, ow
 			return uuid.Nil, uuid.Nil, apperr.Forbidden("")
 		}
 		return inv.PatientID, inv.BranchID, nil
-	case "intake":
-		// Rontgen dari form WB-01 yang belum diproses: kasir/owner cabang.
-		if write || !p.Can(principal.IntakeProcess) {
-			return uuid.Nil, uuid.Nil, apperr.Forbidden("")
-		}
-		return uuid.Nil, p.BranchID, nil
 	}
 	// payment/refund/exercise: fase 2–3.
 	return uuid.Nil, uuid.Nil, apperr.ErrNotImpl

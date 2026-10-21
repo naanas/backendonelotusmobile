@@ -289,41 +289,6 @@ const (
 	InjuryDurationUnitYear  InjuryDurationUnit = "year"
 )
 
-// Defines values for IntakeProcessAction.
-const (
-	IntakeProcessActionCreatePatient IntakeProcessAction = "create_patient"
-	IntakeProcessActionLinkExisting  IntakeProcessAction = "link_existing"
-	IntakeProcessActionReject        IntakeProcessAction = "reject"
-)
-
-// Defines values for IntakeProcessThen.
-const (
-	MarkArrivedWalkIn IntakeProcessThen = "mark_arrived_walk_in"
-	Schedule          IntakeProcessThen = "schedule"
-)
-
-// Defines values for IntakeSubmissionStatus.
-const (
-	IntakeSubmissionStatusMerged    IntakeSubmissionStatus = "merged"
-	IntakeSubmissionStatusNew       IntakeSubmissionStatus = "new"
-	IntakeSubmissionStatusProcessed IntakeSubmissionStatus = "processed"
-	IntakeSubmissionStatusRejected  IntakeSubmissionStatus = "rejected"
-)
-
-// Defines values for IntakeSubmissionInputGender.
-const (
-	IntakeSubmissionInputGenderFemale IntakeSubmissionInputGender = "female"
-	IntakeSubmissionInputGenderMale   IntakeSubmissionInputGender = "male"
-)
-
-// Defines values for IntakeSubmissionInputInjuryDurationUnit.
-const (
-	IntakeSubmissionInputInjuryDurationUnitDay   IntakeSubmissionInputInjuryDurationUnit = "day"
-	IntakeSubmissionInputInjuryDurationUnitMonth IntakeSubmissionInputInjuryDurationUnit = "month"
-	IntakeSubmissionInputInjuryDurationUnitWeek  IntakeSubmissionInputInjuryDurationUnit = "week"
-	IntakeSubmissionInputInjuryDurationUnitYear  IntakeSubmissionInputInjuryDurationUnit = "year"
-)
-
 // Defines values for InvoiceBreakdownManualDiscountStatus.
 const (
 	InvoiceBreakdownManualDiscountStatusApproved        InvoiceBreakdownManualDiscountStatus = "approved"
@@ -405,17 +370,18 @@ const (
 	OnlinePaymentRequestMethodVa      OnlinePaymentRequestMethod = "va"
 )
 
-// Defines values for OtpRequestPurpose.
+// Defines values for OtpCheckPurpose.
 const (
-	ChangePhone   OtpRequestPurpose = "change_phone"
-	DeleteAccount OtpRequestPurpose = "delete_account"
-	PatientLogin  OtpRequestPurpose = "patient_login"
+	OtpCheckPurposeRegister      OtpCheckPurpose = "register"
+	OtpCheckPurposeResetPassword OtpCheckPurpose = "reset_password"
 )
 
-// Defines values for OtpVerifyPlatform.
+// Defines values for OtpRequestPurpose.
 const (
-	Android OtpVerifyPlatform = "android"
-	Ios     OtpVerifyPlatform = "ios"
+	OtpRequestPurposeChangePhone   OtpRequestPurpose = "change_phone"
+	OtpRequestPurposeDeleteAccount OtpRequestPurpose = "delete_account"
+	OtpRequestPurposeRegister      OtpRequestPurpose = "register"
+	OtpRequestPurposeResetPassword OtpRequestPurpose = "reset_password"
 )
 
 // Defines values for PackageOwnershipStatus.
@@ -449,8 +415,14 @@ const (
 
 // Defines values for PatientListItemGender.
 const (
-	PatientListItemGenderFemale PatientListItemGender = "female"
-	PatientListItemGenderMale   PatientListItemGender = "male"
+	Female PatientListItemGender = "female"
+	Male   PatientListItemGender = "male"
+)
+
+// Defines values for PatientLoginPlatform.
+const (
+	PatientLoginPlatformAndroid PatientLoginPlatform = "android"
+	PatientLoginPlatformIos     PatientLoginPlatform = "ios"
 )
 
 // Defines values for PatientOverviewFlags.
@@ -459,6 +431,12 @@ const (
 	PackageLow            PatientOverviewFlags = "package_low"
 	PainReportedByPatient PatientOverviewFlags = "pain_reported_by_patient"
 	UnpaidOver7d          PatientOverviewFlags = "unpaid_over_7d"
+)
+
+// Defines values for PatientRegisterPlatform.
+const (
+	PatientRegisterPlatformAndroid PatientRegisterPlatform = "android"
+	PatientRegisterPlatformIos     PatientRegisterPlatform = "ios"
 )
 
 // Defines values for PaymentMethod.
@@ -528,10 +506,10 @@ const (
 
 // Defines values for RefundStatus.
 const (
-	Approved  RefundStatus = "approved"
-	Processed RefundStatus = "processed"
-	Rejected  RefundStatus = "rejected"
-	Requested RefundStatus = "requested"
+	RefundStatusApproved  RefundStatus = "approved"
+	RefundStatusProcessed RefundStatus = "processed"
+	RefundStatusRejected  RefundStatus = "rejected"
+	RefundStatusRequested RefundStatus = "requested"
 )
 
 // Defines values for RefundCreateKind.
@@ -694,10 +672,10 @@ const (
 
 // Defines values for StaffInputRolesRole.
 const (
-	StaffInputRolesRoleAdmin     StaffInputRolesRole = "admin"
-	StaffInputRolesRoleCashier   StaffInputRolesRole = "cashier"
-	StaffInputRolesRoleOwner     StaffInputRolesRole = "owner"
-	StaffInputRolesRoleTherapist StaffInputRolesRole = "therapist"
+	Admin     StaffInputRolesRole = "admin"
+	Cashier   StaffInputRolesRole = "cashier"
+	Owner     StaffInputRolesRole = "owner"
+	Therapist StaffInputRolesRole = "therapist"
 )
 
 // Defines values for TemplateKind.
@@ -736,8 +714,8 @@ const (
 
 // Defines values for VerifyDecisionDecision.
 const (
-	Approve VerifyDecisionDecision = "approve"
-	Reject  VerifyDecisionDecision = "reject"
+	VerifyDecisionDecisionApprove VerifyDecisionDecision = "approve"
+	VerifyDecisionDecisionReject  VerifyDecisionDecision = "reject"
 )
 
 // Defines values for VoucherType.
@@ -1417,75 +1395,6 @@ type InjuryCause string
 // InjuryDurationUnit defines model for Injury.DurationUnit.
 type InjuryDurationUnit string
 
-// IntakeProcess defines model for IntakeProcess.
-type IntakeProcess struct {
-	Action            IntakeProcessAction `json:"action"`
-	ExistingPatientId *openapi_types.UUID `json:"existing_patient_id"`
-	Patient           *PatientInput       `json:"patient"`
-	Reason            *string             `json:"reason"`
-	Then              *IntakeProcessThen  `json:"then"`
-}
-
-// IntakeProcessAction defines model for IntakeProcess.Action.
-type IntakeProcessAction string
-
-// IntakeProcessThen defines model for IntakeProcess.Then.
-type IntakeProcessThen string
-
-// IntakeReceipt defines model for IntakeReceipt.
-type IntakeReceipt struct {
-	QueueNumber string     `json:"queue_number"`
-	SubmittedAt *time.Time `json:"submitted_at,omitempty"`
-}
-
-// IntakeSubmission defines model for IntakeSubmission.
-type IntakeSubmission struct {
-	Duplicates *[]DuplicateCandidate `json:"duplicates,omitempty"`
-	Id         openapi_types.UUID    `json:"id"`
-
-	// Overdue Belum diproses > 24 jam
-	Overdue     *bool                  `json:"overdue,omitempty"`
-	PatientId   *openapi_types.UUID    `json:"patient_id"`
-	Payload     *IntakeSubmissionInput `json:"payload,omitempty"`
-	QueueNumber string                 `json:"queue_number"`
-	Status      IntakeSubmissionStatus `json:"status"`
-	SubmittedAt *time.Time             `json:"submitted_at,omitempty"`
-}
-
-// IntakeSubmissionStatus defines model for IntakeSubmission.Status.
-type IntakeSubmissionStatus string
-
-// IntakeSubmissionInput defines model for IntakeSubmissionInput.
-type IntakeSubmissionInput struct {
-	Address    *string            `json:"address"`
-	BirthDate  openapi_types.Date `json:"birth_date"`
-	BirthPlace *string            `json:"birth_place"`
-
-	// BranchToken Token dari QR cabang
-	BranchToken         string                                   `json:"branch_token"`
-	Cause               *string                                  `json:"cause"`
-	Complaint           string                                   `json:"complaint"`
-	Consent             ConsentInput                             `json:"consent"`
-	Gender              IntakeSubmissionInputGender              `json:"gender"`
-	HeightCm            *int                                     `json:"height_cm"`
-	Hobby               *string                                  `json:"hobby"`
-	InjuryDurationUnit  *IntakeSubmissionInputInjuryDurationUnit `json:"injury_duration_unit"`
-	InjuryDurationValue *int                                     `json:"injury_duration_value"`
-	Name                string                                   `json:"name"`
-	Occupation          *string                                  `json:"occupation"`
-	Phone               string                                   `json:"phone"`
-	WeightKg            *float32                                 `json:"weight_kg"`
-
-	// XrayUploadIds Maks 3, dari POST /v1/public/intake/uploads
-	XrayUploadIds *[]openapi_types.UUID `json:"xray_upload_ids,omitempty"`
-}
-
-// IntakeSubmissionInputGender defines model for IntakeSubmissionInput.Gender.
-type IntakeSubmissionInputGender string
-
-// IntakeSubmissionInputInjuryDurationUnit defines model for IntakeSubmissionInput.InjuryDurationUnit.
-type IntakeSubmissionInputInjuryDurationUnit string
-
 // Invoice defines model for Invoice.
 type Invoice struct {
 	// Breakdown Urutan potongan §6.4.4
@@ -1720,6 +1629,24 @@ type OnlinePaymentRequest struct {
 // OnlinePaymentRequestMethod defines model for OnlinePaymentRequest.Method.
 type OnlinePaymentRequestMethod string
 
+// OtpCheck defines model for OtpCheck.
+type OtpCheck struct {
+	Code    string          `json:"code"`
+	Phone   string          `json:"phone"`
+	Purpose OtpCheckPurpose `json:"purpose"`
+}
+
+// OtpCheckPurpose defines model for OtpCheck.Purpose.
+type OtpCheckPurpose string
+
+// OtpCheckResult defines model for OtpCheckResult.
+type OtpCheckResult struct {
+	ExpiresAt time.Time `json:"expires_at"`
+
+	// VerificationToken Bukti nomor terverifikasi, berlaku 15 menit
+	VerificationToken string `json:"verification_token"`
+}
+
 // OtpRequest defines model for OtpRequest.
 type OtpRequest struct {
 	// Phone 08… atau +62…
@@ -1729,17 +1656,6 @@ type OtpRequest struct {
 
 // OtpRequestPurpose defines model for OtpRequest.Purpose.
 type OtpRequestPurpose string
-
-// OtpVerify defines model for OtpVerify.
-type OtpVerify struct {
-	Code     string             `json:"code"`
-	DeviceId string             `json:"device_id"`
-	Phone    string             `json:"phone"`
-	Platform *OtpVerifyPlatform `json:"platform,omitempty"`
-}
-
-// OtpVerifyPlatform defines model for OtpVerify.Platform.
-type OtpVerifyPlatform string
 
 // Package defines model for Package.
 type Package struct {
@@ -1934,6 +1850,17 @@ type PatientListItem struct {
 // PatientListItemGender defines model for PatientListItem.Gender.
 type PatientListItemGender string
 
+// PatientLogin defines model for PatientLogin.
+type PatientLogin struct {
+	DeviceId string                `json:"device_id"`
+	Password string                `json:"password"`
+	Phone    string                `json:"phone"`
+	Platform *PatientLoginPlatform `json:"platform,omitempty"`
+}
+
+// PatientLoginPlatform defines model for PatientLogin.Platform.
+type PatientLoginPlatform string
+
 // PatientOverview defines model for PatientOverview.
 type PatientOverview struct {
 	ActiveProgram *struct {
@@ -1960,6 +1887,15 @@ type PatientOverview struct {
 // PatientOverviewFlags defines model for PatientOverview.Flags.
 type PatientOverviewFlags string
 
+// PatientPasswordReset defines model for PatientPasswordReset.
+type PatientPasswordReset struct {
+	Password string `json:"password"`
+	Phone    string `json:"phone"`
+
+	// VerificationToken Dari POST /v1/auth/patient/otp/verify (purpose=reset_password)
+	VerificationToken string `json:"verification_token"`
+}
+
 // PatientProfileUpdate defines model for PatientProfileUpdate.
 type PatientProfileUpdate struct {
 	Address          *string                 `json:"address"`
@@ -1972,6 +1908,20 @@ type PatientProfileUpdate struct {
 	PromoOptIn       *bool                   `json:"promo_opt_in,omitempty"`
 	WeightKg         *float32                `json:"weight_kg"`
 }
+
+// PatientRegister defines model for PatientRegister.
+type PatientRegister struct {
+	DeviceId string                   `json:"device_id"`
+	Password string                   `json:"password"`
+	Phone    string                   `json:"phone"`
+	Platform *PatientRegisterPlatform `json:"platform,omitempty"`
+
+	// VerificationToken Dari POST /v1/auth/patient/otp/verify (purpose=register)
+	VerificationToken string `json:"verification_token"`
+}
+
+// PatientRegisterPlatform defines model for PatientRegister.Platform.
+type PatientRegisterPlatform string
 
 // PatientSessionSummary Versi pasien — TANPA analysis
 type PatientSessionSummary struct {
@@ -2831,12 +2781,6 @@ type PatchBranchesIdParams struct {
 	XBranchId *BranchId `json:"X-Branch-Id,omitempty"`
 }
 
-// PostBranchesIdIntakeTokenRotateParams defines parameters for PostBranchesIdIntakeTokenRotate.
-type PostBranchesIdIntakeTokenRotateParams struct {
-	// XBranchId Cabang aktif (UM-08). Default: cabang pertama akun.
-	XBranchId *BranchId `json:"X-Branch-Id,omitempty"`
-}
-
 // PostCampaignsParams defines parameters for PostCampaigns.
 type PostCampaignsParams struct {
 	// XBranchId Cabang aktif (UM-08). Default: cabang pertama akun.
@@ -2960,20 +2904,6 @@ type PostExportsParams struct {
 
 // GetExportsIdParams defines parameters for GetExportsId.
 type GetExportsIdParams struct {
-	// XBranchId Cabang aktif (UM-08). Default: cabang pertama akun.
-	XBranchId *BranchId `json:"X-Branch-Id,omitempty"`
-}
-
-// GetIntakeParams defines parameters for GetIntake.
-type GetIntakeParams struct {
-	Status *string `form:"status,omitempty" json:"status,omitempty"`
-
-	// XBranchId Cabang aktif (UM-08). Default: cabang pertama akun.
-	XBranchId *BranchId `json:"X-Branch-Id,omitempty"`
-}
-
-// PostIntakeIdProcessParams defines parameters for PostIntakeIdProcess.
-type PostIntakeIdProcessParams struct {
 	// XBranchId Cabang aktif (UM-08). Default: cabang pertama akun.
 	XBranchId *BranchId `json:"X-Branch-Id,omitempty"`
 }
@@ -3281,13 +3211,6 @@ type PostPaymentsIdCancelParams struct {
 type PostPaymentsIdVerifyParams struct {
 	// XBranchId Cabang aktif (UM-08). Default: cabang pertama akun.
 	XBranchId *BranchId `json:"X-Branch-Id,omitempty"`
-}
-
-// PostPublicIntakeUploadsJSONBody defines parameters for PostPublicIntakeUploads.
-type PostPublicIntakeUploadsJSONBody struct {
-	BranchToken string `json:"branch_token"`
-	Mime        string `json:"mime"`
-	SizeBytes   int    `json:"size_bytes"`
 }
 
 // GetReceiptsIdParams defines parameters for GetReceiptsId.
@@ -3703,11 +3626,20 @@ type PatchAnnouncementsIdJSONRequestBody = Announcement
 // PostApprovalsIdDecideJSONRequestBody defines body for PostApprovalsIdDecide for application/json ContentType.
 type PostApprovalsIdDecideJSONRequestBody = ApprovalDecision
 
+// PostAuthPatientLoginJSONRequestBody defines body for PostAuthPatientLogin for application/json ContentType.
+type PostAuthPatientLoginJSONRequestBody = PatientLogin
+
 // PostAuthPatientOtpJSONRequestBody defines body for PostAuthPatientOtp for application/json ContentType.
 type PostAuthPatientOtpJSONRequestBody = OtpRequest
 
-// PostAuthPatientVerifyJSONRequestBody defines body for PostAuthPatientVerify for application/json ContentType.
-type PostAuthPatientVerifyJSONRequestBody = OtpVerify
+// PostAuthPatientOtpVerifyJSONRequestBody defines body for PostAuthPatientOtpVerify for application/json ContentType.
+type PostAuthPatientOtpVerifyJSONRequestBody = OtpCheck
+
+// PostAuthPatientPasswordResetJSONRequestBody defines body for PostAuthPatientPasswordReset for application/json ContentType.
+type PostAuthPatientPasswordResetJSONRequestBody = PatientPasswordReset
+
+// PostAuthPatientRegisterJSONRequestBody defines body for PostAuthPatientRegister for application/json ContentType.
+type PostAuthPatientRegisterJSONRequestBody = PatientRegister
 
 // PostAuthRefreshJSONRequestBody defines body for PostAuthRefresh for application/json ContentType.
 type PostAuthRefreshJSONRequestBody PostAuthRefreshJSONBody
@@ -3777,9 +3709,6 @@ type PatchExercisesIdJSONRequestBody = Exercise
 
 // PostExportsJSONRequestBody defines body for PostExports for application/json ContentType.
 type PostExportsJSONRequestBody = ExportRequest
-
-// PostIntakeIdProcessJSONRequestBody defines body for PostIntakeIdProcess for application/json ContentType.
-type PostIntakeIdProcessJSONRequestBody = IntakeProcess
 
 // PostInvoicesJSONRequestBody defines body for PostInvoices for application/json ContentType.
 type PostInvoicesJSONRequestBody = InvoiceCreate
@@ -3873,12 +3802,6 @@ type PostPaymentsIdVerifyJSONRequestBody = VerifyDecision
 
 // PostPublicBookingsJSONRequestBody defines body for PostPublicBookings for application/json ContentType.
 type PostPublicBookingsJSONRequestBody = PublicBookingCreate
-
-// PostPublicIntakeJSONRequestBody defines body for PostPublicIntake for application/json ContentType.
-type PostPublicIntakeJSONRequestBody = IntakeSubmissionInput
-
-// PostPublicIntakeUploadsJSONRequestBody defines body for PostPublicIntakeUploads for application/json ContentType.
-type PostPublicIntakeUploadsJSONRequestBody PostPublicIntakeUploadsJSONBody
 
 // PostReceivablesRemindJSONRequestBody defines body for PostReceivablesRemind for application/json ContentType.
 type PostReceivablesRemindJSONRequestBody = RemindRequest
@@ -3984,12 +3907,21 @@ type ServerInterface interface {
 	// Cabut refresh token perangkat ini
 	// (POST /v1/auth/logout)
 	PostAuthLogout(w http.ResponseWriter, r *http.Request, params PostAuthLogoutParams)
+	// Login pasien (nomor HP + password); kunci 5 menit setelah 5× gagal
+	// (POST /v1/auth/patient/login)
+	PostAuthPatientLogin(w http.ResponseWriter, r *http.Request)
 	// Kirim OTP WhatsApp (ulang ≥60 dtk, maks 5×/jam)
 	// (POST /v1/auth/patient/otp)
 	PostAuthPatientOtp(w http.ResponseWriter, r *http.Request)
-	// Verifikasi OTP → token + status penautan data
-	// (POST /v1/auth/patient/verify)
-	PostAuthPatientVerify(w http.ResponseWriter, r *http.Request)
+	// Cek kode OTP (daftar / lupa password) → token verifikasi; kode hangus setelah benar
+	// (POST /v1/auth/patient/otp/verify)
+	PostAuthPatientOtpVerify(w http.ResponseWriter, r *http.Request)
+	// Lupa password: token verifikasi (purpose=reset_password) + password baru; sesi lain dicabut
+	// (POST /v1/auth/patient/password/reset)
+	PostAuthPatientPasswordReset(w http.ResponseWriter, r *http.Request)
+	// Daftar akun pasien: token verifikasi (purpose=register) + buat password → token + status penautan data
+	// (POST /v1/auth/patient/register)
+	PostAuthPatientRegister(w http.ResponseWriter, r *http.Request)
 	// Tukar refresh token (rotasi)
 	// (POST /v1/auth/refresh)
 	PostAuthRefresh(w http.ResponseWriter, r *http.Request)
@@ -4035,9 +3967,6 @@ type ServerInterface interface {
 	// Ubah cabang & ruang
 	// (PATCH /v1/branches/{id})
 	PatchBranchesId(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchBranchesIdParams)
-	// Ganti QR intake cabang
-	// (POST /v1/branches/{id}/intake-token/rotate)
-	PostBranchesIdIntakeTokenRotate(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostBranchesIdIntakeTokenRotateParams)
 	// Kirim pengingat massal (maks 1×/7 hari per pasien)
 	// (POST /v1/campaigns)
 	PostCampaigns(w http.ResponseWriter, r *http.Request, params PostCampaignsParams)
@@ -4077,7 +4006,7 @@ type ServerInterface interface {
 	// Tandai komisi dibayar
 	// (POST /v1/commissions/mark-paid)
 	PostCommissionsMarkPaid(w http.ResponseWriter, r *http.Request, params PostCommissionsMarkPaidParams)
-	// Server-Sent Events: payment.updated, intake.new, session.updated (opsional; fallback polling)
+	// Server-Sent Events: payment.updated, session.updated (opsional; fallback polling)
 	// (GET /v1/events)
 	GetEvents(w http.ResponseWriter, r *http.Request, params GetEventsParams)
 	// Pustaka latihan
@@ -4095,12 +4024,6 @@ type ServerInterface interface {
 	// Status ekspor + URL unduh
 	// (GET /v1/exports/{id})
 	GetExportsId(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetExportsIdParams)
-	// Daftar intake masuk (polling 10 dtk / push)
-	// (GET /v1/intake)
-	GetIntake(w http.ResponseWriter, r *http.Request, params GetIntakeParams)
-	// Buat pasien / tautkan ke pasien lama / tolak
-	// (POST /v1/intake/{id}/process)
-	PostIntakeIdProcess(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostIntakeIdProcessParams)
 	// Daftar tagihan per segmen
 	// (GET /v1/invoices)
 	GetInvoices(w http.ResponseWriter, r *http.Request, params GetInvoicesParams)
@@ -4314,15 +4237,6 @@ type ServerInterface interface {
 	// Booking dari website (WB-03)
 	// (POST /v1/public/bookings)
 	PostPublicBookings(w http.ResponseWriter, r *http.Request)
-	// Kirim form intake → nomor antrian
-	// (POST /v1/public/intake)
-	PostPublicIntake(w http.ResponseWriter, r *http.Request)
-	// Signed URL unggah foto rontgen (maks 3)
-	// (POST /v1/public/intake/uploads)
-	PostPublicIntakeUploads(w http.ResponseWriter, r *http.Request)
-	// Info cabang untuk form intake
-	// (GET /v1/public/intake/{branch_token})
-	GetPublicIntakeBranchToken(w http.ResponseWriter, r *http.Request, branchToken string)
 	// Isi struk
 	// (GET /v1/receipts/{id})
 	GetReceiptsId(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetReceiptsIdParams)
@@ -4398,7 +4312,7 @@ type ServerInterface interface {
 	// Hapus catatan (soft delete; pembuat/admin)
 	// (DELETE /v1/sessions/{id}/record)
 	DeleteSessionsIdRecord(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteSessionsIdRecordParams)
-	// Rekam sesi (prefill dari sesi lalu & intake bila belum ada)
+	// Rekam sesi (prefill dari sesi lalu bila belum ada)
 	// (GET /v1/sessions/{id}/record)
 	GetSessionsIdRecord(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetSessionsIdRecordParams)
 	// Simpan rekam sesi (upsert, If-Match: version; boleh dari antrean offline)
@@ -4545,15 +4459,33 @@ func (_ Unimplemented) PostAuthLogout(w http.ResponseWriter, r *http.Request, pa
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Login pasien (nomor HP + password); kunci 5 menit setelah 5× gagal
+// (POST /v1/auth/patient/login)
+func (_ Unimplemented) PostAuthPatientLogin(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Kirim OTP WhatsApp (ulang ≥60 dtk, maks 5×/jam)
 // (POST /v1/auth/patient/otp)
 func (_ Unimplemented) PostAuthPatientOtp(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Verifikasi OTP → token + status penautan data
-// (POST /v1/auth/patient/verify)
-func (_ Unimplemented) PostAuthPatientVerify(w http.ResponseWriter, r *http.Request) {
+// Cek kode OTP (daftar / lupa password) → token verifikasi; kode hangus setelah benar
+// (POST /v1/auth/patient/otp/verify)
+func (_ Unimplemented) PostAuthPatientOtpVerify(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Lupa password: token verifikasi (purpose=reset_password) + password baru; sesi lain dicabut
+// (POST /v1/auth/patient/password/reset)
+func (_ Unimplemented) PostAuthPatientPasswordReset(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Daftar akun pasien: token verifikasi (purpose=register) + buat password → token + status penautan data
+// (POST /v1/auth/patient/register)
+func (_ Unimplemented) PostAuthPatientRegister(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -4647,12 +4579,6 @@ func (_ Unimplemented) PatchBranchesId(w http.ResponseWriter, r *http.Request, i
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Ganti QR intake cabang
-// (POST /v1/branches/{id}/intake-token/rotate)
-func (_ Unimplemented) PostBranchesIdIntakeTokenRotate(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostBranchesIdIntakeTokenRotateParams) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
 // Kirim pengingat massal (maks 1×/7 hari per pasien)
 // (POST /v1/campaigns)
 func (_ Unimplemented) PostCampaigns(w http.ResponseWriter, r *http.Request, params PostCampaignsParams) {
@@ -4731,7 +4657,7 @@ func (_ Unimplemented) PostCommissionsMarkPaid(w http.ResponseWriter, r *http.Re
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Server-Sent Events: payment.updated, intake.new, session.updated (opsional; fallback polling)
+// Server-Sent Events: payment.updated, session.updated (opsional; fallback polling)
 // (GET /v1/events)
 func (_ Unimplemented) GetEvents(w http.ResponseWriter, r *http.Request, params GetEventsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -4764,18 +4690,6 @@ func (_ Unimplemented) PostExports(w http.ResponseWriter, r *http.Request, param
 // Status ekspor + URL unduh
 // (GET /v1/exports/{id})
 func (_ Unimplemented) GetExportsId(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetExportsIdParams) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// Daftar intake masuk (polling 10 dtk / push)
-// (GET /v1/intake)
-func (_ Unimplemented) GetIntake(w http.ResponseWriter, r *http.Request, params GetIntakeParams) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// Buat pasien / tautkan ke pasien lama / tolak
-// (POST /v1/intake/{id}/process)
-func (_ Unimplemented) PostIntakeIdProcess(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostIntakeIdProcessParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5205,24 +5119,6 @@ func (_ Unimplemented) PostPublicBookings(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Kirim form intake → nomor antrian
-// (POST /v1/public/intake)
-func (_ Unimplemented) PostPublicIntake(w http.ResponseWriter, r *http.Request) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// Signed URL unggah foto rontgen (maks 3)
-// (POST /v1/public/intake/uploads)
-func (_ Unimplemented) PostPublicIntakeUploads(w http.ResponseWriter, r *http.Request) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// Info cabang untuk form intake
-// (GET /v1/public/intake/{branch_token})
-func (_ Unimplemented) GetPublicIntakeBranchToken(w http.ResponseWriter, r *http.Request, branchToken string) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
 // Isi struk
 // (GET /v1/receipts/{id})
 func (_ Unimplemented) GetReceiptsId(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetReceiptsIdParams) {
@@ -5373,7 +5269,7 @@ func (_ Unimplemented) DeleteSessionsIdRecord(w http.ResponseWriter, r *http.Req
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Rekam sesi (prefill dari sesi lalu & intake bila belum ada)
+// Rekam sesi (prefill dari sesi lalu bila belum ada)
 // (GET /v1/sessions/{id}/record)
 func (_ Unimplemented) GetSessionsIdRecord(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetSessionsIdRecordParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -6029,6 +5925,20 @@ func (siw *ServerInterfaceWrapper) PostAuthLogout(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// PostAuthPatientLogin operation middleware
+func (siw *ServerInterfaceWrapper) PostAuthPatientLogin(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostAuthPatientLogin(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // PostAuthPatientOtp operation middleware
 func (siw *ServerInterfaceWrapper) PostAuthPatientOtp(w http.ResponseWriter, r *http.Request) {
 
@@ -6043,11 +5953,39 @@ func (siw *ServerInterfaceWrapper) PostAuthPatientOtp(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
-// PostAuthPatientVerify operation middleware
-func (siw *ServerInterfaceWrapper) PostAuthPatientVerify(w http.ResponseWriter, r *http.Request) {
+// PostAuthPatientOtpVerify operation middleware
+func (siw *ServerInterfaceWrapper) PostAuthPatientOtpVerify(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.PostAuthPatientVerify(w, r)
+		siw.Handler.PostAuthPatientOtpVerify(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostAuthPatientPasswordReset operation middleware
+func (siw *ServerInterfaceWrapper) PostAuthPatientPasswordReset(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostAuthPatientPasswordReset(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostAuthPatientRegister operation middleware
+func (siw *ServerInterfaceWrapper) PostAuthPatientRegister(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostAuthPatientRegister(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6703,61 +6641,6 @@ func (siw *ServerInterfaceWrapper) PatchBranchesId(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PatchBranchesId(w, r, id, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// PostBranchesIdIntakeTokenRotate operation middleware
-func (siw *ServerInterfaceWrapper) PostBranchesIdIntakeTokenRotate(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "id" -------------
-	var id openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, BearerScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params PostBranchesIdIntakeTokenRotateParams
-
-	headers := r.Header
-
-	// ------------- Optional header parameter "X-Branch-Id" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("X-Branch-Id")]; found {
-		var XBranchId BranchId
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Branch-Id", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Branch-Id", valueList[0], &XBranchId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Branch-Id", Err: err})
-			return
-		}
-
-		params.XBranchId = &XBranchId
-
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.PostBranchesIdIntakeTokenRotate(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7740,115 +7623,6 @@ func (siw *ServerInterfaceWrapper) GetExportsId(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetExportsId(w, r, id, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetIntake operation middleware
-func (siw *ServerInterfaceWrapper) GetIntake(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, BearerScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params GetIntakeParams
-
-	// ------------- Optional query parameter "status" -------------
-
-	err = runtime.BindQueryParameter("form", true, false, "status", r.URL.Query(), &params.Status)
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
-		return
-	}
-
-	headers := r.Header
-
-	// ------------- Optional header parameter "X-Branch-Id" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("X-Branch-Id")]; found {
-		var XBranchId BranchId
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Branch-Id", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Branch-Id", valueList[0], &XBranchId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Branch-Id", Err: err})
-			return
-		}
-
-		params.XBranchId = &XBranchId
-
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetIntake(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// PostIntakeIdProcess operation middleware
-func (siw *ServerInterfaceWrapper) PostIntakeIdProcess(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "id" -------------
-	var id openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, BearerScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params PostIntakeIdProcessParams
-
-	headers := r.Header
-
-	// ------------- Optional header parameter "X-Branch-Id" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("X-Branch-Id")]; found {
-		var XBranchId BranchId
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Branch-Id", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Branch-Id", valueList[0], &XBranchId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Branch-Id", Err: err})
-			return
-		}
-
-		params.XBranchId = &XBranchId
-
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.PostIntakeIdProcess(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10792,59 +10566,6 @@ func (siw *ServerInterfaceWrapper) PostPublicBookings(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PostPublicBookings(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// PostPublicIntake operation middleware
-func (siw *ServerInterfaceWrapper) PostPublicIntake(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.PostPublicIntake(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// PostPublicIntakeUploads operation middleware
-func (siw *ServerInterfaceWrapper) PostPublicIntakeUploads(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.PostPublicIntakeUploads(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetPublicIntakeBranchToken operation middleware
-func (siw *ServerInterfaceWrapper) GetPublicIntakeBranchToken(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "branch_token" -------------
-	var branchToken string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "branch_token", chi.URLParam(r, "branch_token"), &branchToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "branch_token", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetPublicIntakeBranchToken(w, r, branchToken)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14103,10 +13824,19 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/v1/auth/logout", wrapper.PostAuthLogout)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/auth/patient/login", wrapper.PostAuthPatientLogin)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/auth/patient/otp", wrapper.PostAuthPatientOtp)
 	})
 	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/v1/auth/patient/verify", wrapper.PostAuthPatientVerify)
+		r.Post(options.BaseURL+"/v1/auth/patient/otp/verify", wrapper.PostAuthPatientOtpVerify)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/auth/patient/password/reset", wrapper.PostAuthPatientPasswordReset)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/auth/patient/register", wrapper.PostAuthPatientRegister)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/auth/refresh", wrapper.PostAuthRefresh)
@@ -14152,9 +13882,6 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/v1/branches/{id}", wrapper.PatchBranchesId)
-	})
-	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/v1/branches/{id}/intake-token/rotate", wrapper.PostBranchesIdIntakeTokenRotate)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/campaigns", wrapper.PostCampaigns)
@@ -14212,12 +13939,6 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/exports/{id}", wrapper.GetExportsId)
-	})
-	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/v1/intake", wrapper.GetIntake)
-	})
-	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/v1/intake/{id}/process", wrapper.PostIntakeIdProcess)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/invoices", wrapper.GetInvoices)
@@ -14431,15 +14152,6 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/public/bookings", wrapper.PostPublicBookings)
-	})
-	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/v1/public/intake", wrapper.PostPublicIntake)
-	})
-	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/v1/public/intake/uploads", wrapper.PostPublicIntakeUploads)
-	})
-	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/v1/public/intake/{branch_token}", wrapper.GetPublicIntakeBranchToken)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/receipts/{id}", wrapper.GetReceiptsId)
@@ -14981,6 +14693,52 @@ func (response PostAuthLogout403JSONResponse) VisitPostAuthLogoutResponse(w http
 	return json.NewEncoder(w).Encode(response)
 }
 
+type PostAuthPatientLoginRequestObject struct {
+	Body *PostAuthPatientLoginJSONRequestBody
+}
+
+type PostAuthPatientLoginResponseObject interface {
+	VisitPostAuthPatientLoginResponse(w http.ResponseWriter) error
+}
+
+type PostAuthPatientLogin200JSONResponse struct {
+	Data PatientAuthResult `json:"data"`
+}
+
+func (response PostAuthPatientLogin200JSONResponse) VisitPostAuthPatientLoginResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PostAuthPatientLogin401JSONResponse Error
+
+func (response PostAuthPatientLogin401JSONResponse) VisitPostAuthPatientLoginResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PostAuthPatientLogin422JSONResponse Error
+
+func (response PostAuthPatientLogin422JSONResponse) VisitPostAuthPatientLoginResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PostAuthPatientLogin423JSONResponse Error
+
+func (response PostAuthPatientLogin423JSONResponse) VisitPostAuthPatientLoginResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(423)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type PostAuthPatientOtpRequestObject struct {
 	Body *PostAuthPatientOtpJSONRequestBody
 }
@@ -15015,28 +14773,99 @@ func (response PostAuthPatientOtp429JSONResponse) VisitPostAuthPatientOtpRespons
 	return json.NewEncoder(w).Encode(response)
 }
 
-type PostAuthPatientVerifyRequestObject struct {
-	Body *PostAuthPatientVerifyJSONRequestBody
+type PostAuthPatientOtpVerifyRequestObject struct {
+	Body *PostAuthPatientOtpVerifyJSONRequestBody
 }
 
-type PostAuthPatientVerifyResponseObject interface {
-	VisitPostAuthPatientVerifyResponse(w http.ResponseWriter) error
+type PostAuthPatientOtpVerifyResponseObject interface {
+	VisitPostAuthPatientOtpVerifyResponse(w http.ResponseWriter) error
 }
 
-type PostAuthPatientVerify200JSONResponse struct {
-	Data PatientAuthResult `json:"data"`
+type PostAuthPatientOtpVerify200JSONResponse struct {
+	Data OtpCheckResult `json:"data"`
 }
 
-func (response PostAuthPatientVerify200JSONResponse) VisitPostAuthPatientVerifyResponse(w http.ResponseWriter) error {
+func (response PostAuthPatientOtpVerify200JSONResponse) VisitPostAuthPatientOtpVerifyResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
 
 	return json.NewEncoder(w).Encode(response)
 }
 
-type PostAuthPatientVerify422JSONResponse Error
+type PostAuthPatientOtpVerify422JSONResponse Error
 
-func (response PostAuthPatientVerify422JSONResponse) VisitPostAuthPatientVerifyResponse(w http.ResponseWriter) error {
+func (response PostAuthPatientOtpVerify422JSONResponse) VisitPostAuthPatientOtpVerifyResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PostAuthPatientOtpVerify429JSONResponse Error
+
+func (response PostAuthPatientOtpVerify429JSONResponse) VisitPostAuthPatientOtpVerifyResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PostAuthPatientPasswordResetRequestObject struct {
+	Body *PostAuthPatientPasswordResetJSONRequestBody
+}
+
+type PostAuthPatientPasswordResetResponseObject interface {
+	VisitPostAuthPatientPasswordResetResponse(w http.ResponseWriter) error
+}
+
+type PostAuthPatientPasswordReset204Response struct {
+}
+
+func (response PostAuthPatientPasswordReset204Response) VisitPostAuthPatientPasswordResetResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type PostAuthPatientPasswordReset422JSONResponse Error
+
+func (response PostAuthPatientPasswordReset422JSONResponse) VisitPostAuthPatientPasswordResetResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PostAuthPatientRegisterRequestObject struct {
+	Body *PostAuthPatientRegisterJSONRequestBody
+}
+
+type PostAuthPatientRegisterResponseObject interface {
+	VisitPostAuthPatientRegisterResponse(w http.ResponseWriter) error
+}
+
+type PostAuthPatientRegister201JSONResponse struct {
+	Data PatientAuthResult `json:"data"`
+}
+
+func (response PostAuthPatientRegister201JSONResponse) VisitPostAuthPatientRegisterResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PostAuthPatientRegister409JSONResponse Error
+
+func (response PostAuthPatientRegister409JSONResponse) VisitPostAuthPatientRegisterResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PostAuthPatientRegister422JSONResponse Error
+
+func (response PostAuthPatientRegister422JSONResponse) VisitPostAuthPatientRegisterResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(422)
 
@@ -15736,56 +15565,6 @@ type PatchBranchesId422JSONResponse Error
 func (response PatchBranchesId422JSONResponse) VisitPatchBranchesIdResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(422)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type PostBranchesIdIntakeTokenRotateRequestObject struct {
-	Id     openapi_types.UUID `json:"id"`
-	Params PostBranchesIdIntakeTokenRotateParams
-}
-
-type PostBranchesIdIntakeTokenRotateResponseObject interface {
-	VisitPostBranchesIdIntakeTokenRotateResponse(w http.ResponseWriter) error
-}
-
-type PostBranchesIdIntakeTokenRotate200JSONResponse struct {
-	Data struct {
-		IntakeUrl string `json:"intake_url"`
-		Token     string `json:"token"`
-	} `json:"data"`
-}
-
-func (response PostBranchesIdIntakeTokenRotate200JSONResponse) VisitPostBranchesIdIntakeTokenRotateResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type PostBranchesIdIntakeTokenRotate401JSONResponse Error
-
-func (response PostBranchesIdIntakeTokenRotate401JSONResponse) VisitPostBranchesIdIntakeTokenRotateResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type PostBranchesIdIntakeTokenRotate403JSONResponse Error
-
-func (response PostBranchesIdIntakeTokenRotate403JSONResponse) VisitPostBranchesIdIntakeTokenRotateResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type PostBranchesIdIntakeTokenRotate404JSONResponse Error
-
-func (response PostBranchesIdIntakeTokenRotate404JSONResponse) VisitPostBranchesIdIntakeTokenRotateResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -16675,113 +16454,6 @@ type GetExportsId404JSONResponse Error
 func (response GetExportsId404JSONResponse) VisitGetExportsIdResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type GetIntakeRequestObject struct {
-	Params GetIntakeParams
-}
-
-type GetIntakeResponseObject interface {
-	VisitGetIntakeResponse(w http.ResponseWriter) error
-}
-
-type GetIntake200JSONResponse struct {
-	Data []IntakeSubmission `json:"data"`
-	Page PageInfo           `json:"page"`
-}
-
-func (response GetIntake200JSONResponse) VisitGetIntakeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type GetIntake401JSONResponse Error
-
-func (response GetIntake401JSONResponse) VisitGetIntakeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type GetIntake403JSONResponse Error
-
-func (response GetIntake403JSONResponse) VisitGetIntakeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type PostIntakeIdProcessRequestObject struct {
-	Id     openapi_types.UUID `json:"id"`
-	Params PostIntakeIdProcessParams
-	Body   *PostIntakeIdProcessJSONRequestBody
-}
-
-type PostIntakeIdProcessResponseObject interface {
-	VisitPostIntakeIdProcessResponse(w http.ResponseWriter) error
-}
-
-type PostIntakeIdProcess200JSONResponse struct {
-	Data struct {
-		Patient Patient  `json:"patient"`
-		Session *Session `json:"session"`
-	} `json:"data"`
-}
-
-func (response PostIntakeIdProcess200JSONResponse) VisitPostIntakeIdProcessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type PostIntakeIdProcess401JSONResponse Error
-
-func (response PostIntakeIdProcess401JSONResponse) VisitPostIntakeIdProcessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type PostIntakeIdProcess403JSONResponse Error
-
-func (response PostIntakeIdProcess403JSONResponse) VisitPostIntakeIdProcessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type PostIntakeIdProcess404JSONResponse Error
-
-func (response PostIntakeIdProcess404JSONResponse) VisitPostIntakeIdProcessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type PostIntakeIdProcess409JSONResponse Error
-
-func (response PostIntakeIdProcess409JSONResponse) VisitPostIntakeIdProcessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type PostIntakeIdProcess422JSONResponse Error
-
-func (response PostIntakeIdProcess422JSONResponse) VisitPostIntakeIdProcessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -20129,103 +19801,6 @@ func (response PostPublicBookings429JSONResponse) VisitPostPublicBookingsRespons
 	return json.NewEncoder(w).Encode(response)
 }
 
-type PostPublicIntakeRequestObject struct {
-	Body *PostPublicIntakeJSONRequestBody
-}
-
-type PostPublicIntakeResponseObject interface {
-	VisitPostPublicIntakeResponse(w http.ResponseWriter) error
-}
-
-type PostPublicIntake201JSONResponse struct {
-	Data IntakeReceipt `json:"data"`
-}
-
-func (response PostPublicIntake201JSONResponse) VisitPostPublicIntakeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type PostPublicIntake422JSONResponse Error
-
-func (response PostPublicIntake422JSONResponse) VisitPostPublicIntakeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type PostPublicIntake429JSONResponse Error
-
-func (response PostPublicIntake429JSONResponse) VisitPostPublicIntakeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type PostPublicIntakeUploadsRequestObject struct {
-	Body *PostPublicIntakeUploadsJSONRequestBody
-}
-
-type PostPublicIntakeUploadsResponseObject interface {
-	VisitPostPublicIntakeUploadsResponse(w http.ResponseWriter) error
-}
-
-type PostPublicIntakeUploads201JSONResponse struct {
-	Data UploadTicket `json:"data"`
-}
-
-func (response PostPublicIntakeUploads201JSONResponse) VisitPostPublicIntakeUploadsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type PostPublicIntakeUploads422JSONResponse Error
-
-func (response PostPublicIntakeUploads422JSONResponse) VisitPostPublicIntakeUploadsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type GetPublicIntakeBranchTokenRequestObject struct {
-	BranchToken string `json:"branch_token"`
-}
-
-type GetPublicIntakeBranchTokenResponseObject interface {
-	VisitGetPublicIntakeBranchTokenResponse(w http.ResponseWriter) error
-}
-
-type GetPublicIntakeBranchToken200JSONResponse struct {
-	Data struct {
-		BranchName    string `json:"branch_name"`
-		PolicyUrl     string `json:"policy_url"`
-		PolicyVersion string `json:"policy_version"`
-	} `json:"data"`
-}
-
-func (response GetPublicIntakeBranchToken200JSONResponse) VisitGetPublicIntakeBranchTokenResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type GetPublicIntakeBranchToken404JSONResponse Error
-
-func (response GetPublicIntakeBranchToken404JSONResponse) VisitGetPublicIntakeBranchTokenResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
 type GetReceiptsIdRequestObject struct {
 	Id     openapi_types.UUID `json:"id"`
 	Params GetReceiptsIdParams
@@ -22837,12 +22412,21 @@ type StrictServerInterface interface {
 	// Cabut refresh token perangkat ini
 	// (POST /v1/auth/logout)
 	PostAuthLogout(ctx context.Context, request PostAuthLogoutRequestObject) (PostAuthLogoutResponseObject, error)
+	// Login pasien (nomor HP + password); kunci 5 menit setelah 5× gagal
+	// (POST /v1/auth/patient/login)
+	PostAuthPatientLogin(ctx context.Context, request PostAuthPatientLoginRequestObject) (PostAuthPatientLoginResponseObject, error)
 	// Kirim OTP WhatsApp (ulang ≥60 dtk, maks 5×/jam)
 	// (POST /v1/auth/patient/otp)
 	PostAuthPatientOtp(ctx context.Context, request PostAuthPatientOtpRequestObject) (PostAuthPatientOtpResponseObject, error)
-	// Verifikasi OTP → token + status penautan data
-	// (POST /v1/auth/patient/verify)
-	PostAuthPatientVerify(ctx context.Context, request PostAuthPatientVerifyRequestObject) (PostAuthPatientVerifyResponseObject, error)
+	// Cek kode OTP (daftar / lupa password) → token verifikasi; kode hangus setelah benar
+	// (POST /v1/auth/patient/otp/verify)
+	PostAuthPatientOtpVerify(ctx context.Context, request PostAuthPatientOtpVerifyRequestObject) (PostAuthPatientOtpVerifyResponseObject, error)
+	// Lupa password: token verifikasi (purpose=reset_password) + password baru; sesi lain dicabut
+	// (POST /v1/auth/patient/password/reset)
+	PostAuthPatientPasswordReset(ctx context.Context, request PostAuthPatientPasswordResetRequestObject) (PostAuthPatientPasswordResetResponseObject, error)
+	// Daftar akun pasien: token verifikasi (purpose=register) + buat password → token + status penautan data
+	// (POST /v1/auth/patient/register)
+	PostAuthPatientRegister(ctx context.Context, request PostAuthPatientRegisterRequestObject) (PostAuthPatientRegisterResponseObject, error)
 	// Tukar refresh token (rotasi)
 	// (POST /v1/auth/refresh)
 	PostAuthRefresh(ctx context.Context, request PostAuthRefreshRequestObject) (PostAuthRefreshResponseObject, error)
@@ -22888,9 +22472,6 @@ type StrictServerInterface interface {
 	// Ubah cabang & ruang
 	// (PATCH /v1/branches/{id})
 	PatchBranchesId(ctx context.Context, request PatchBranchesIdRequestObject) (PatchBranchesIdResponseObject, error)
-	// Ganti QR intake cabang
-	// (POST /v1/branches/{id}/intake-token/rotate)
-	PostBranchesIdIntakeTokenRotate(ctx context.Context, request PostBranchesIdIntakeTokenRotateRequestObject) (PostBranchesIdIntakeTokenRotateResponseObject, error)
 	// Kirim pengingat massal (maks 1×/7 hari per pasien)
 	// (POST /v1/campaigns)
 	PostCampaigns(ctx context.Context, request PostCampaignsRequestObject) (PostCampaignsResponseObject, error)
@@ -22930,7 +22511,7 @@ type StrictServerInterface interface {
 	// Tandai komisi dibayar
 	// (POST /v1/commissions/mark-paid)
 	PostCommissionsMarkPaid(ctx context.Context, request PostCommissionsMarkPaidRequestObject) (PostCommissionsMarkPaidResponseObject, error)
-	// Server-Sent Events: payment.updated, intake.new, session.updated (opsional; fallback polling)
+	// Server-Sent Events: payment.updated, session.updated (opsional; fallback polling)
 	// (GET /v1/events)
 	GetEvents(ctx context.Context, request GetEventsRequestObject) (GetEventsResponseObject, error)
 	// Pustaka latihan
@@ -22948,12 +22529,6 @@ type StrictServerInterface interface {
 	// Status ekspor + URL unduh
 	// (GET /v1/exports/{id})
 	GetExportsId(ctx context.Context, request GetExportsIdRequestObject) (GetExportsIdResponseObject, error)
-	// Daftar intake masuk (polling 10 dtk / push)
-	// (GET /v1/intake)
-	GetIntake(ctx context.Context, request GetIntakeRequestObject) (GetIntakeResponseObject, error)
-	// Buat pasien / tautkan ke pasien lama / tolak
-	// (POST /v1/intake/{id}/process)
-	PostIntakeIdProcess(ctx context.Context, request PostIntakeIdProcessRequestObject) (PostIntakeIdProcessResponseObject, error)
 	// Daftar tagihan per segmen
 	// (GET /v1/invoices)
 	GetInvoices(ctx context.Context, request GetInvoicesRequestObject) (GetInvoicesResponseObject, error)
@@ -23167,15 +22742,6 @@ type StrictServerInterface interface {
 	// Booking dari website (WB-03)
 	// (POST /v1/public/bookings)
 	PostPublicBookings(ctx context.Context, request PostPublicBookingsRequestObject) (PostPublicBookingsResponseObject, error)
-	// Kirim form intake → nomor antrian
-	// (POST /v1/public/intake)
-	PostPublicIntake(ctx context.Context, request PostPublicIntakeRequestObject) (PostPublicIntakeResponseObject, error)
-	// Signed URL unggah foto rontgen (maks 3)
-	// (POST /v1/public/intake/uploads)
-	PostPublicIntakeUploads(ctx context.Context, request PostPublicIntakeUploadsRequestObject) (PostPublicIntakeUploadsResponseObject, error)
-	// Info cabang untuk form intake
-	// (GET /v1/public/intake/{branch_token})
-	GetPublicIntakeBranchToken(ctx context.Context, request GetPublicIntakeBranchTokenRequestObject) (GetPublicIntakeBranchTokenResponseObject, error)
 	// Isi struk
 	// (GET /v1/receipts/{id})
 	GetReceiptsId(ctx context.Context, request GetReceiptsIdRequestObject) (GetReceiptsIdResponseObject, error)
@@ -23251,7 +22817,7 @@ type StrictServerInterface interface {
 	// Hapus catatan (soft delete; pembuat/admin)
 	// (DELETE /v1/sessions/{id}/record)
 	DeleteSessionsIdRecord(ctx context.Context, request DeleteSessionsIdRecordRequestObject) (DeleteSessionsIdRecordResponseObject, error)
-	// Rekam sesi (prefill dari sesi lalu & intake bila belum ada)
+	// Rekam sesi (prefill dari sesi lalu bila belum ada)
 	// (GET /v1/sessions/{id}/record)
 	GetSessionsIdRecord(ctx context.Context, request GetSessionsIdRecordRequestObject) (GetSessionsIdRecordResponseObject, error)
 	// Simpan rekam sesi (upsert, If-Match: version; boleh dari antrean offline)
@@ -23625,6 +23191,37 @@ func (sh *strictHandler) PostAuthLogout(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// PostAuthPatientLogin operation middleware
+func (sh *strictHandler) PostAuthPatientLogin(w http.ResponseWriter, r *http.Request) {
+	var request PostAuthPatientLoginRequestObject
+
+	var body PostAuthPatientLoginJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PostAuthPatientLogin(ctx, request.(PostAuthPatientLoginRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostAuthPatientLogin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostAuthPatientLoginResponseObject); ok {
+		if err := validResponse.VisitPostAuthPatientLoginResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // PostAuthPatientOtp operation middleware
 func (sh *strictHandler) PostAuthPatientOtp(w http.ResponseWriter, r *http.Request) {
 	var request PostAuthPatientOtpRequestObject
@@ -23656,11 +23253,11 @@ func (sh *strictHandler) PostAuthPatientOtp(w http.ResponseWriter, r *http.Reque
 	}
 }
 
-// PostAuthPatientVerify operation middleware
-func (sh *strictHandler) PostAuthPatientVerify(w http.ResponseWriter, r *http.Request) {
-	var request PostAuthPatientVerifyRequestObject
+// PostAuthPatientOtpVerify operation middleware
+func (sh *strictHandler) PostAuthPatientOtpVerify(w http.ResponseWriter, r *http.Request) {
+	var request PostAuthPatientOtpVerifyRequestObject
 
-	var body PostAuthPatientVerifyJSONRequestBody
+	var body PostAuthPatientOtpVerifyJSONRequestBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
 		return
@@ -23668,18 +23265,80 @@ func (sh *strictHandler) PostAuthPatientVerify(w http.ResponseWriter, r *http.Re
 	request.Body = &body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.PostAuthPatientVerify(ctx, request.(PostAuthPatientVerifyRequestObject))
+		return sh.ssi.PostAuthPatientOtpVerify(ctx, request.(PostAuthPatientOtpVerifyRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "PostAuthPatientVerify")
+		handler = middleware(handler, "PostAuthPatientOtpVerify")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(PostAuthPatientVerifyResponseObject); ok {
-		if err := validResponse.VisitPostAuthPatientVerifyResponse(w); err != nil {
+	} else if validResponse, ok := response.(PostAuthPatientOtpVerifyResponseObject); ok {
+		if err := validResponse.VisitPostAuthPatientOtpVerifyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostAuthPatientPasswordReset operation middleware
+func (sh *strictHandler) PostAuthPatientPasswordReset(w http.ResponseWriter, r *http.Request) {
+	var request PostAuthPatientPasswordResetRequestObject
+
+	var body PostAuthPatientPasswordResetJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PostAuthPatientPasswordReset(ctx, request.(PostAuthPatientPasswordResetRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostAuthPatientPasswordReset")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostAuthPatientPasswordResetResponseObject); ok {
+		if err := validResponse.VisitPostAuthPatientPasswordResetResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostAuthPatientRegister operation middleware
+func (sh *strictHandler) PostAuthPatientRegister(w http.ResponseWriter, r *http.Request) {
+	var request PostAuthPatientRegisterRequestObject
+
+	var body PostAuthPatientRegisterJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PostAuthPatientRegister(ctx, request.(PostAuthPatientRegisterRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostAuthPatientRegister")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostAuthPatientRegisterResponseObject); ok {
+		if err := validResponse.VisitPostAuthPatientRegisterResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -24146,33 +23805,6 @@ func (sh *strictHandler) PatchBranchesId(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PatchBranchesIdResponseObject); ok {
 		if err := validResponse.VisitPatchBranchesIdResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// PostBranchesIdIntakeTokenRotate operation middleware
-func (sh *strictHandler) PostBranchesIdIntakeTokenRotate(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostBranchesIdIntakeTokenRotateParams) {
-	var request PostBranchesIdIntakeTokenRotateRequestObject
-
-	request.Id = id
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.PostBranchesIdIntakeTokenRotate(ctx, request.(PostBranchesIdIntakeTokenRotateRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "PostBranchesIdIntakeTokenRotate")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(PostBranchesIdIntakeTokenRotateResponseObject); ok {
-		if err := validResponse.VisitPostBranchesIdIntakeTokenRotateResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -24755,66 +24387,6 @@ func (sh *strictHandler) GetExportsId(w http.ResponseWriter, r *http.Request, id
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetExportsIdResponseObject); ok {
 		if err := validResponse.VisitGetExportsIdResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetIntake operation middleware
-func (sh *strictHandler) GetIntake(w http.ResponseWriter, r *http.Request, params GetIntakeParams) {
-	var request GetIntakeRequestObject
-
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetIntake(ctx, request.(GetIntakeRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetIntake")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetIntakeResponseObject); ok {
-		if err := validResponse.VisitGetIntakeResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// PostIntakeIdProcess operation middleware
-func (sh *strictHandler) PostIntakeIdProcess(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostIntakeIdProcessParams) {
-	var request PostIntakeIdProcessRequestObject
-
-	request.Id = id
-	request.Params = params
-
-	var body PostIntakeIdProcessJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.PostIntakeIdProcess(ctx, request.(PostIntakeIdProcessRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "PostIntakeIdProcess")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(PostIntakeIdProcessResponseObject); ok {
-		if err := validResponse.VisitPostIntakeIdProcessResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -26863,94 +26435,6 @@ func (sh *strictHandler) PostPublicBookings(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PostPublicBookingsResponseObject); ok {
 		if err := validResponse.VisitPostPublicBookingsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// PostPublicIntake operation middleware
-func (sh *strictHandler) PostPublicIntake(w http.ResponseWriter, r *http.Request) {
-	var request PostPublicIntakeRequestObject
-
-	var body PostPublicIntakeJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.PostPublicIntake(ctx, request.(PostPublicIntakeRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "PostPublicIntake")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(PostPublicIntakeResponseObject); ok {
-		if err := validResponse.VisitPostPublicIntakeResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// PostPublicIntakeUploads operation middleware
-func (sh *strictHandler) PostPublicIntakeUploads(w http.ResponseWriter, r *http.Request) {
-	var request PostPublicIntakeUploadsRequestObject
-
-	var body PostPublicIntakeUploadsJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.PostPublicIntakeUploads(ctx, request.(PostPublicIntakeUploadsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "PostPublicIntakeUploads")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(PostPublicIntakeUploadsResponseObject); ok {
-		if err := validResponse.VisitPostPublicIntakeUploadsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetPublicIntakeBranchToken operation middleware
-func (sh *strictHandler) GetPublicIntakeBranchToken(w http.ResponseWriter, r *http.Request, branchToken string) {
-	var request GetPublicIntakeBranchTokenRequestObject
-
-	request.BranchToken = branchToken
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetPublicIntakeBranchToken(ctx, request.(GetPublicIntakeBranchTokenRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetPublicIntakeBranchToken")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetPublicIntakeBranchTokenResponseObject); ok {
-		if err := validResponse.VisitGetPublicIntakeBranchTokenResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

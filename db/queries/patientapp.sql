@@ -40,10 +40,6 @@ SELECT EXISTS (SELECT 1 FROM patient_accounts WHERE patient_id = $1 AND deleted_
 -- name: DeletePatientAccount :exec
 UPDATE patient_accounts SET deleted_at = now() WHERE id = $1;
 
--- name: CreateDeletionRequest :one
-INSERT INTO account_deletion_requests (patient_account_id) VALUES ($1) RETURNING requested_at;
-
--- ---- profil ----
 -- name: UpdatePatientProfile :one
 UPDATE patients SET name = $2, birth_place = $3, address = $4, height_cm = $5, weight_kg = $6, occupation = $7, hobby = $8,
   emergency_contact = $9, promo_opt_in = $10
@@ -158,3 +154,26 @@ ON CONFLICT (program_item_id, log_date) DO UPDATE SET done = excluded.done, note
 
 -- name: RescheduleBooking :exec
 UPDATE bookings SET requested_start = $2, proposed_start = NULL, session_id = NULL WHERE id = $1;
+
+-- name: SetPatientPassword :exec
+UPDATE patient_accounts SET password_hash = $2, failed_login_count = 0, locked_until = NULL, deleted_at = NULL
+WHERE id = $1;
+
+-- name: CreatePatientAccountWithPassword :one
+INSERT INTO patient_accounts (phone, password_hash, last_login_at) VALUES ($1, $2, now())
+ON CONFLICT (phone) DO UPDATE SET password_hash = EXCLUDED.password_hash, last_login_at = now(), deleted_at = NULL,
+  failed_login_count = 0, locked_until = NULL
+RETURNING *;
+
+-- name: PatientLoginFailure :one
+UPDATE patient_accounts SET
+  failed_login_count = CASE WHEN failed_login_count + 1 >= 5 THEN 0 ELSE failed_login_count + 1 END,
+  locked_until = CASE WHEN failed_login_count + 1 >= 5 THEN now() + interval '5 minutes' ELSE locked_until END
+WHERE id = $1
+RETURNING locked_until;
+
+-- name: PatientLoginSuccess :exec
+UPDATE patient_accounts SET failed_login_count = 0, locked_until = NULL, last_login_at = now() WHERE id = $1;
+
+-- name: RehashPatientPassword :exec
+UPDATE patient_accounts SET password_hash = $2 WHERE id = $1;

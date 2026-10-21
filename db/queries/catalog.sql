@@ -25,10 +25,6 @@ UPDATE services SET name = $2, category = $3, duration_min = $4, price = $5, pri
   injury_surcharge = $7, member_price = $8, home_visit_allowed = $9, is_active = $10
 WHERE id = $1 RETURNING *;
 
--- name: InsertPriceHistory :exec
-INSERT INTO service_price_history (service_id, price, price_per_extra_point, injury_surcharge, member_price, changed_by)
-VALUES ($1, $2, $3, $4, $5, $6);
-
 -- name: ClearServiceBranches :exec
 DELETE FROM service_branches WHERE service_id = $1;
 
@@ -40,12 +36,6 @@ SELECT * FROM branches WHERE id = ANY (sqlc.arg(ids)::uuid[]) ORDER BY name;
 
 -- name: ListAllRooms :many
 SELECT * FROM rooms WHERE branch_id = ANY (sqlc.arg(ids)::uuid[]) AND is_active ORDER BY name;
-
--- name: RotateIntakeToken :one
-UPDATE branches SET intake_token = $2 WHERE id = $1 RETURNING intake_token;
-
--- name: GetBranchByIntakeToken :one
-SELECT * FROM branches WHERE intake_token = $1 AND is_active;
 
 -- name: ListTemplates :many
 SELECT * FROM templates WHERE (sqlc.arg(include_inactive)::bool OR is_active) ORDER BY kind, service_id NULLS FIRST, key;

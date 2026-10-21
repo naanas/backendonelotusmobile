@@ -498,17 +498,15 @@ func isUnique(err error) bool {
 }
 
 func event(ctx context.Context, q *db.Queries, id uuid.UUID, from *db.SessionStatus, to db.SessionStatus, reason *string) error {
-	p := principal.From(ctx)
-	var f db.NullSessionStatus
+	// Riwayat transisi cukup di audit_logs (tabel session_status_events dihapus, migrasi 011).
+	meta := map[string]any{"to": to}
 	if from != nil {
-		f = db.NullSessionStatus{SessionStatus: *from, Valid: true}
+		meta["from"] = *from
 	}
-	actorType, actorID := db.SubjectTypeSystem, (*uuid.UUID)(nil)
-	if p != nil {
-		actorType, actorID = db.SubjectType(p.Type), &p.ID
+	if reason != nil {
+		meta["reason"] = *reason
 	}
-	return q.InsertStatusEvent(ctx, db.InsertStatusEventParams{SessionID: id, FromStatus: f, ToStatus: to,
-		ActorType: actorType, ActorID: actorID, Reason: reason})
+	return app.Audit(ctx, q, app.AuditEntry{Action: "session_status", ObjectType: "session", ObjectID: id.String(), Meta: meta})
 }
 
 // ---- ubah / pindah ----
