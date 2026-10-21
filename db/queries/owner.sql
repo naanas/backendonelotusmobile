@@ -63,10 +63,6 @@ ORDER BY p.number LIMIT 2000;
 -- name: GetTemplate :one
 SELECT * FROM templates WHERE id = $1;
 
--- name: CreateCampaign :one
-INSERT INTO campaigns (segment, template_id, excluded_ids, recipient_count, created_by, sent_at)
-VALUES ($1, $2, $3, $4, $5, now()) RETURNING id;
-
 -- name: QueueCampaignMessage :exec
 INSERT INTO message_outbox (channel, recipient, template_key, variables, body, related_type, related_id, campaign_id)
 VALUES ('whatsapp', $1, $2, $3, $4, 'patient', $5, $6);

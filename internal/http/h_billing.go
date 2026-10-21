@@ -610,7 +610,7 @@ func (s *Server) PostWebhooksWhatsapp(ctx context.Context, req api.PostWebhooksW
 	return api.PostWebhooksWhatsapp200JSONResponse{Data: api.WebhookAck{Ok: ptr(true)}}, nil
 }
 
-// GET /v1/events (SSE): payment.updated, intake.new, session.updated, booking.new untuk cabang aktif;
+// GET /v1/events (SSE): payment.updated, session.updated, booking.new untuk cabang aktif;
 // token pasien hanya event miliknya. Klien tetap polling bila SSE putus.
 func (s *Server) events(w nethttp.ResponseWriter, r *nethttp.Request) {
 	p := principal.From(r.Context())

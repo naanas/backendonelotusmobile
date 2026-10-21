@@ -42,7 +42,7 @@ func (q *Queries) AddPackageService(ctx context.Context, arg AddPackageServicePa
 }
 
 const allBranches = `-- name: AllBranches :many
-SELECT id, code, name, address, lat, lng, phone_wa, timezone, opening_hours, checkin_radius_m, transport_rate_per_km, home_visit_max_km, intake_token, is_active, created_at, updated_at, version FROM branches ORDER BY name
+SELECT id, code, name, address, lat, lng, phone_wa, timezone, opening_hours, checkin_radius_m, transport_rate_per_km, home_visit_max_km, is_active, created_at, updated_at, version FROM branches ORDER BY name
 `
 
 func (q *Queries) AllBranches(ctx context.Context) ([]Branch, error) {
@@ -67,7 +67,6 @@ func (q *Queries) AllBranches(ctx context.Context) ([]Branch, error) {
 			&i.CheckinRadiusM,
 			&i.TransportRatePerKm,
 			&i.HomeVisitMaxKm,
-			&i.IntakeToken,
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -145,7 +144,7 @@ func (q *Queries) CreateAnnouncement(ctx context.Context, arg CreateAnnouncement
 
 const createBranch = `-- name: CreateBranch :one
 INSERT INTO branches (code, name, address, lat, lng, phone_wa, opening_hours, checkin_radius_m, transport_rate_per_km, is_active)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, code, name, address, lat, lng, phone_wa, timezone, opening_hours, checkin_radius_m, transport_rate_per_km, home_visit_max_km, intake_token, is_active, created_at, updated_at, version
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, code, name, address, lat, lng, phone_wa, timezone, opening_hours, checkin_radius_m, transport_rate_per_km, home_visit_max_km, is_active, created_at, updated_at, version
 `
 
 type CreateBranchParams struct {
@@ -189,7 +188,6 @@ func (q *Queries) CreateBranch(ctx context.Context, arg CreateBranchParams) (Bra
 		&i.CheckinRadiusM,
 		&i.TransportRatePerKm,
 		&i.HomeVisitMaxKm,
-		&i.IntakeToken,
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -823,7 +821,7 @@ func (q *Queries) UpdateAnnouncement(ctx context.Context, arg UpdateAnnouncement
 const updateBranch = `-- name: UpdateBranch :one
 UPDATE branches SET code = $2, name = $3, address = $4, lat = $5, lng = $6, phone_wa = $7, opening_hours = $8,
   checkin_radius_m = $9, transport_rate_per_km = $10, is_active = $11
-WHERE id = $1 RETURNING id, code, name, address, lat, lng, phone_wa, timezone, opening_hours, checkin_radius_m, transport_rate_per_km, home_visit_max_km, intake_token, is_active, created_at, updated_at, version
+WHERE id = $1 RETURNING id, code, name, address, lat, lng, phone_wa, timezone, opening_hours, checkin_radius_m, transport_rate_per_km, home_visit_max_km, is_active, created_at, updated_at, version
 `
 
 type UpdateBranchParams struct {
@@ -868,7 +866,6 @@ func (q *Queries) UpdateBranch(ctx context.Context, arg UpdateBranchParams) (Bra
 		&i.CheckinRadiusM,
 		&i.TransportRatePerKm,
 		&i.HomeVisitMaxKm,
-		&i.IntakeToken,
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,

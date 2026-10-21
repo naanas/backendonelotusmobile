@@ -81,3 +81,17 @@ captcha website, penyedia WA & push, retensi data saat hapus akun, batas "paket 
   (pgx tidak bisa encode array enum). Kolom `inet` jangan di-`SELECT *` (pgx gagal scan ke *string).
 - Kemiripan nama (cek ganda) dihitung di Go (`patients.Similarity`, setara pg_trgm) agar tidak bergantung search_path.
 - Idempotency-Key: `internal/http/idempotency.go` (`idempotent(...)`), If-Match: `ifMatch(...)`.
+
+## Perubahan 21 Okt 2026 (permintaan user)
+- **Login pasien pakai password.** Daftar = OTP WhatsApp (`purpose=register`) + buat password → `POST /v1/auth/patient/register`.
+  Masuk = `POST /v1/auth/patient/login` (nomor HP + password, kunci 5 menit setelah 5× salah).
+  Lupa password = OTP (`purpose=reset_password`) + `POST /v1/auth/patient/password/reset` (sesi lain dicabut).
+  `POST /v1/auth/patient/verify` (login OTP) dihapus. Akun lama tanpa password → diarahkan ke Lupa password.
+- **QR intake dihapus total** (WB-01/KS-02): endpoint `/v1/public/intake*`, `/v1/intake*`, `/v1/branches/{id}/intake-token*`,
+  paket `internal/intake`, tabel `intake_submissions`, kolom `branches.intake_token`. Keluhan & data diri kini diisi di
+  form booking aplikasi pasien (dikirim sebagai catatan booking + PATCH profil untuk isian yang kosong).
+- **Tabel dihapus** (migrasi 012): tulis-saja `session_status_events`, `service_price_history`, `campaigns`,
+  `account_deletion_requests` (jejak kini di `audit_logs`), dan bawaan Laravel `forms`, `permissions`,
+  `model_has_permissions`, `role_has_permissions`, `password_resets`, `failed_jobs`, `migrations`.
+- Migrasi: `011_patient_password.sql` (tambahan, aman untuk backend lama; sudah diterapkan di Supabase) →
+  deploy backend baru → `012_cleanup_tables.sql` (penghapusan).

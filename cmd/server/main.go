@@ -29,7 +29,6 @@ import (
 	"github.com/onelotuspt/api/internal/gateway"
 	"github.com/onelotuspt/api/internal/handler"
 	apihttp "github.com/onelotuspt/api/internal/http"
-	intakesvc "github.com/onelotuspt/api/internal/intake"
 	"github.com/onelotuspt/api/internal/jobs"
 	"github.com/onelotuspt/api/internal/middleware"
 	"github.com/onelotuspt/api/internal/notify"
@@ -199,8 +198,6 @@ func main() {
 	approvalService := approvalsvc.New(deps, staffService)
 	approvalService.Handle(db.ApprovalTypeManualDiscount, billingService.DecideDiscount)
 	approvalService.Handle(db.ApprovalTypeRefund, billingService.DecideRefund)
-	intakeService := intakesvc.New(deps, patientService, sessionService, store)
-	intakeService.Bus = bus
 	reportService := reportsvc.New(deps, store, tripay)
 	settingsService := settingssvc.New(deps)
 	bookingService := bookingsvc.New(deps, sessionService, bus)
@@ -219,7 +216,6 @@ func main() {
 		Records:     recordsvc.New(deps),
 		Uploads:     uploadsvc.New(deps, store),
 		Catalog:     catalogsvc.New(deps),
-		Intake:      intakeService,
 		Billing:     billingService,
 		Cash:        cashService,
 		Commissions: commissionService,

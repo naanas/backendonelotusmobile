@@ -31,19 +31,7 @@ func (s *Server) PostAuthPatientOtp(ctx context.Context, req api.PostAuthPatient
 	return api.PostAuthPatientOtp202Response{}, nil
 }
 
-func (s *Server) PostAuthPatientVerify(ctx context.Context, req api.PostAuthPatientVerifyRequestObject) (api.PostAuthPatientVerifyResponseObject, error) {
-	b := req.Body
-	if b == nil {
-		return nil, apperr.ErrBadRequest
-	}
-	platform := ""
-	if b.Platform != nil {
-		platform = string(*b.Platform)
-	}
-	r, err := s.svc.PatientApp.Verify(ctx, b.Phone, b.Code, b.DeviceId, platform)
-	if err != nil {
-		return nil, err
-	}
+func patientAuthOut(r *patientapp.VerifyResult) api.PatientAuthResult {
 	out := api.PatientAuthResult{Tokens: tokenPair(r.Tokens), LinkStatus: api.PatientAuthResultLinkStatus(r.LinkStatus)}
 	if len(r.Candidates) > 0 {
 		c := make([]struct {
@@ -55,7 +43,62 @@ func (s *Server) PostAuthPatientVerify(ctx context.Context, req api.PostAuthPati
 		}
 		out.Candidates = &c
 	}
-	return api.PostAuthPatientVerify200JSONResponse{Data: out}, nil
+	return out
+}
+
+func (s *Server) PostAuthPatientOtpVerify(ctx context.Context, req api.PostAuthPatientOtpVerifyRequestObject) (api.PostAuthPatientOtpVerifyResponseObject, error) {
+	b := req.Body
+	if b == nil {
+		return nil, apperr.ErrBadRequest
+	}
+	tok, exp, err := s.svc.PatientApp.VerifyCode(ctx, b.Phone, string(b.Purpose), b.Code)
+	if err != nil {
+		return nil, err
+	}
+	return api.PostAuthPatientOtpVerify200JSONResponse{Data: api.OtpCheckResult{VerificationToken: tok, ExpiresAt: exp.UTC()}}, nil
+}
+
+func (s *Server) PostAuthPatientRegister(ctx context.Context, req api.PostAuthPatientRegisterRequestObject) (api.PostAuthPatientRegisterResponseObject, error) {
+	b := req.Body
+	if b == nil {
+		return nil, apperr.ErrBadRequest
+	}
+	platform := ""
+	if b.Platform != nil {
+		platform = string(*b.Platform)
+	}
+	r, err := s.svc.PatientApp.Register(ctx, b.Phone, b.VerificationToken, b.Password, b.DeviceId, platform)
+	if err != nil {
+		return nil, err
+	}
+	return api.PostAuthPatientRegister201JSONResponse{Data: patientAuthOut(r)}, nil
+}
+
+func (s *Server) PostAuthPatientLogin(ctx context.Context, req api.PostAuthPatientLoginRequestObject) (api.PostAuthPatientLoginResponseObject, error) {
+	b := req.Body
+	if b == nil {
+		return nil, apperr.ErrBadRequest
+	}
+	platform := ""
+	if b.Platform != nil {
+		platform = string(*b.Platform)
+	}
+	r, err := s.svc.PatientApp.Login(ctx, b.Phone, b.Password, b.DeviceId, platform)
+	if err != nil {
+		return nil, err
+	}
+	return api.PostAuthPatientLogin200JSONResponse{Data: patientAuthOut(r)}, nil
+}
+
+func (s *Server) PostAuthPatientPasswordReset(ctx context.Context, req api.PostAuthPatientPasswordResetRequestObject) (api.PostAuthPatientPasswordResetResponseObject, error) {
+	b := req.Body
+	if b == nil {
+		return nil, apperr.ErrBadRequest
+	}
+	if err := s.svc.PatientApp.ResetPassword(ctx, b.Phone, b.VerificationToken, b.Password); err != nil {
+		return nil, err
+	}
+	return api.PostAuthPatientPasswordReset204Response{}, nil
 }
 
 func (s *Server) PostPatientLink(ctx context.Context, req api.PostPatientLinkRequestObject) (api.PostPatientLinkResponseObject, error) {
@@ -74,7 +117,7 @@ func (s *Server) PostPatientRegister(ctx context.Context, req api.PostPatientReg
 	if err != nil {
 		return nil, err
 	}
-	d, err := s.svc.PatientApp.Register(ctx, in)
+	d, err := s.svc.PatientApp.RegisterPatient(ctx, in)
 	if err != nil {
 		return nil, err
 	}

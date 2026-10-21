@@ -15,7 +15,7 @@ import (
 )
 
 const activeBranches = `-- name: ActiveBranches :many
-SELECT id, code, name, address, lat, lng, phone_wa, timezone, opening_hours, checkin_radius_m, transport_rate_per_km, home_visit_max_km, intake_token, is_active, created_at, updated_at, version FROM branches WHERE is_active ORDER BY name
+SELECT id, code, name, address, lat, lng, phone_wa, timezone, opening_hours, checkin_radius_m, transport_rate_per_km, home_visit_max_km, is_active, created_at, updated_at, version FROM branches WHERE is_active ORDER BY name
 `
 
 func (q *Queries) ActiveBranches(ctx context.Context) ([]Branch, error) {
@@ -40,7 +40,6 @@ func (q *Queries) ActiveBranches(ctx context.Context) ([]Branch, error) {
 			&i.CheckinRadiusM,
 			&i.TransportRatePerKm,
 			&i.HomeVisitMaxKm,
-			&i.IntakeToken,
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -104,17 +103,6 @@ UPDATE otp_codes SET consumed_at = now() WHERE id = $1
 func (q *Queries) ConsumeOtp(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, consumeOtp, id)
 	return err
-}
-
-const createDeletionRequest = `-- name: CreateDeletionRequest :one
-INSERT INTO account_deletion_requests (patient_account_id) VALUES ($1) RETURNING requested_at
-`
-
-func (q *Queries) CreateDeletionRequest(ctx context.Context, patientAccountID uuid.UUID) (time.Time, error) {
-	row := q.db.QueryRow(ctx, createDeletionRequest, patientAccountID)
-	var requested_at time.Time
-	err := row.Scan(&requested_at)
-	return requested_at, err
 }
 
 const createExercise = `-- name: CreateExercise :one
@@ -189,6 +177,36 @@ func (q *Queries) CreateOtp(ctx context.Context, arg CreateOtpParams) error {
 		arg.ExpiresAt,
 	)
 	return err
+}
+
+const createPatientAccountWithPassword = `-- name: CreatePatientAccountWithPassword :one
+INSERT INTO patient_accounts (phone, password_hash, last_login_at) VALUES ($1, $2, now())
+ON CONFLICT (phone) DO UPDATE SET password_hash = EXCLUDED.password_hash, last_login_at = now(), deleted_at = NULL,
+  failed_login_count = 0, locked_until = NULL
+RETURNING id, phone, patient_id, link_failed_attempts, password_hash, failed_login_count, locked_until, created_at, last_login_at, deleted_at
+`
+
+type CreatePatientAccountWithPasswordParams struct {
+	Phone        string
+	PasswordHash *string
+}
+
+func (q *Queries) CreatePatientAccountWithPassword(ctx context.Context, arg CreatePatientAccountWithPasswordParams) (PatientAccount, error) {
+	row := q.db.QueryRow(ctx, createPatientAccountWithPassword, arg.Phone, arg.PasswordHash)
+	var i PatientAccount
+	err := row.Scan(
+		&i.ID,
+		&i.Phone,
+		&i.PatientID,
+		&i.LinkFailedAttempts,
+		&i.PasswordHash,
+		&i.FailedLoginCount,
+		&i.LockedUntil,
+		&i.CreatedAt,
+		&i.LastLoginAt,
+		&i.DeletedAt,
+	)
+	return i, err
 }
 
 const createPatientAddress = `-- name: CreatePatientAddress :one
@@ -352,7 +370,7 @@ func (q *Queries) GetExercise(ctx context.Context, id uuid.UUID) (Exercise, erro
 }
 
 const getPatientAccount = `-- name: GetPatientAccount :one
-SELECT id, phone, patient_id, link_failed_attempts, created_at, last_login_at, deleted_at FROM patient_accounts WHERE id = $1
+SELECT id, phone, patient_id, link_failed_attempts, password_hash, failed_login_count, locked_until, created_at, last_login_at, deleted_at FROM patient_accounts WHERE id = $1
 `
 
 func (q *Queries) GetPatientAccount(ctx context.Context, id uuid.UUID) (PatientAccount, error) {
@@ -363,6 +381,9 @@ func (q *Queries) GetPatientAccount(ctx context.Context, id uuid.UUID) (PatientA
 		&i.Phone,
 		&i.PatientID,
 		&i.LinkFailedAttempts,
+		&i.PasswordHash,
+		&i.FailedLoginCount,
+		&i.LockedUntil,
 		&i.CreatedAt,
 		&i.LastLoginAt,
 		&i.DeletedAt,
@@ -371,7 +392,7 @@ func (q *Queries) GetPatientAccount(ctx context.Context, id uuid.UUID) (PatientA
 }
 
 const getPatientAccountByPhone = `-- name: GetPatientAccountByPhone :one
-SELECT id, phone, patient_id, link_failed_attempts, created_at, last_login_at, deleted_at FROM patient_accounts WHERE phone = $1
+SELECT id, phone, patient_id, link_failed_attempts, password_hash, failed_login_count, locked_until, created_at, last_login_at, deleted_at FROM patient_accounts WHERE phone = $1
 `
 
 func (q *Queries) GetPatientAccountByPhone(ctx context.Context, phone string) (PatientAccount, error) {
@@ -382,6 +403,9 @@ func (q *Queries) GetPatientAccountByPhone(ctx context.Context, phone string) (P
 		&i.Phone,
 		&i.PatientID,
 		&i.LinkFailedAttempts,
+		&i.PasswordHash,
+		&i.FailedLoginCount,
+		&i.LockedUntil,
 		&i.CreatedAt,
 		&i.LastLoginAt,
 		&i.DeletedAt,
@@ -746,6 +770,30 @@ func (q *Queries) PatientLinkedTo(ctx context.Context, patientID *uuid.UUID) (bo
 	return column_1, err
 }
 
+const patientLoginFailure = `-- name: PatientLoginFailure :one
+UPDATE patient_accounts SET
+  failed_login_count = CASE WHEN failed_login_count + 1 >= 5 THEN 0 ELSE failed_login_count + 1 END,
+  locked_until = CASE WHEN failed_login_count + 1 >= 5 THEN now() + interval '5 minutes' ELSE locked_until END
+WHERE id = $1
+RETURNING locked_until
+`
+
+func (q *Queries) PatientLoginFailure(ctx context.Context, id uuid.UUID) (*time.Time, error) {
+	row := q.db.QueryRow(ctx, patientLoginFailure, id)
+	var locked_until *time.Time
+	err := row.Scan(&locked_until)
+	return locked_until, err
+}
+
+const patientLoginSuccess = `-- name: PatientLoginSuccess :exec
+UPDATE patient_accounts SET failed_login_count = 0, locked_until = NULL, last_login_at = now() WHERE id = $1
+`
+
+func (q *Queries) PatientLoginSuccess(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, patientLoginSuccess, id)
+	return err
+}
+
 const patientPrograms = `-- name: PatientPrograms :many
 SELECT ep.id, ep.patient_id, ep.session_id, ep.staff_id, ep.starts_on, ep.ends_on, ep.note, ep.status, ep.sent_at, ep.created_at, st.name AS therapist_name FROM exercise_programs ep JOIN staff st ON st.id = ep.staff_id
 WHERE ep.patient_id = $1 ORDER BY (ep.status = 'active') DESC, ep.starts_on DESC LIMIT 20
@@ -931,6 +979,20 @@ func (q *Queries) ProgramItems(ctx context.Context, arg ProgramItemsParams) ([]P
 	return items, nil
 }
 
+const rehashPatientPassword = `-- name: RehashPatientPassword :exec
+UPDATE patient_accounts SET password_hash = $2 WHERE id = $1
+`
+
+type RehashPatientPasswordParams struct {
+	ID           uuid.UUID
+	PasswordHash *string
+}
+
+func (q *Queries) RehashPatientPassword(ctx context.Context, arg RehashPatientPasswordParams) error {
+	_, err := q.db.Exec(ctx, rehashPatientPassword, arg.ID, arg.PasswordHash)
+	return err
+}
+
 const rescheduleBooking = `-- name: RescheduleBooking :exec
 UPDATE bookings SET requested_start = $2, proposed_start = NULL, session_id = NULL WHERE id = $1
 `
@@ -970,6 +1032,21 @@ type SetExerciseStatusParams struct {
 
 func (q *Queries) SetExerciseStatus(ctx context.Context, arg SetExerciseStatusParams) error {
 	_, err := q.db.Exec(ctx, setExerciseStatus, arg.ID, arg.Status)
+	return err
+}
+
+const setPatientPassword = `-- name: SetPatientPassword :exec
+UPDATE patient_accounts SET password_hash = $2, failed_login_count = 0, locked_until = NULL, deleted_at = NULL
+WHERE id = $1
+`
+
+type SetPatientPasswordParams struct {
+	ID           uuid.UUID
+	PasswordHash *string
+}
+
+func (q *Queries) SetPatientPassword(ctx context.Context, arg SetPatientPasswordParams) error {
+	_, err := q.db.Exec(ctx, setPatientPassword, arg.ID, arg.PasswordHash)
 	return err
 }
 
@@ -1101,7 +1178,6 @@ type UpdatePatientProfileParams struct {
 	PromoOptIn       bool
 }
 
-// ---- profil ----
 func (q *Queries) UpdatePatientProfile(ctx context.Context, arg UpdatePatientProfileParams) (Patient, error) {
 	row := q.db.QueryRow(ctx, updatePatientProfile,
 		arg.ID,
@@ -1178,7 +1254,7 @@ func (q *Queries) UpsertExerciseLog(ctx context.Context, arg UpsertExerciseLogPa
 const upsertPatientAccount = `-- name: UpsertPatientAccount :one
 INSERT INTO patient_accounts (phone, last_login_at) VALUES ($1, now())
 ON CONFLICT (phone) DO UPDATE SET last_login_at = now(), deleted_at = NULL
-RETURNING id, phone, patient_id, link_failed_attempts, created_at, last_login_at, deleted_at
+RETURNING id, phone, patient_id, link_failed_attempts, password_hash, failed_login_count, locked_until, created_at, last_login_at, deleted_at
 `
 
 func (q *Queries) UpsertPatientAccount(ctx context.Context, phone string) (PatientAccount, error) {
@@ -1189,6 +1265,9 @@ func (q *Queries) UpsertPatientAccount(ctx context.Context, phone string) (Patie
 		&i.Phone,
 		&i.PatientID,
 		&i.LinkFailedAttempts,
+		&i.PasswordHash,
+		&i.FailedLoginCount,
+		&i.LockedUntil,
 		&i.CreatedAt,
 		&i.LastLoginAt,
 		&i.DeletedAt,

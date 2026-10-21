@@ -298,7 +298,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 }
 
 const getBranch = `-- name: GetBranch :one
-SELECT id, code, name, address, lat, lng, phone_wa, timezone, opening_hours, checkin_radius_m, transport_rate_per_km, home_visit_max_km, intake_token, is_active, created_at, updated_at, version FROM branches WHERE id = $1
+SELECT id, code, name, address, lat, lng, phone_wa, timezone, opening_hours, checkin_radius_m, transport_rate_per_km, home_visit_max_km, is_active, created_at, updated_at, version FROM branches WHERE id = $1
 `
 
 func (q *Queries) GetBranch(ctx context.Context, id uuid.UUID) (Branch, error) {
@@ -317,7 +317,6 @@ func (q *Queries) GetBranch(ctx context.Context, id uuid.UUID) (Branch, error) {
 		&i.CheckinRadiusM,
 		&i.TransportRatePerKm,
 		&i.HomeVisitMaxKm,
-		&i.IntakeToken,
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -574,32 +573,6 @@ func (q *Queries) InsertInvoiceItem(ctx context.Context, arg InsertInvoiceItemPa
 		arg.UnitPrice,
 		arg.Amount,
 		arg.SortOrder,
-	)
-	return err
-}
-
-const insertStatusEvent = `-- name: InsertStatusEvent :exec
-INSERT INTO session_status_events (session_id, from_status, to_status, actor_type, actor_id, reason)
-VALUES ($1, $2, $3, $4, $5, $6)
-`
-
-type InsertStatusEventParams struct {
-	SessionID  uuid.UUID
-	FromStatus NullSessionStatus
-	ToStatus   SessionStatus
-	ActorType  SubjectType
-	ActorID    *uuid.UUID
-	Reason     *string
-}
-
-func (q *Queries) InsertStatusEvent(ctx context.Context, arg InsertStatusEventParams) error {
-	_, err := q.db.Exec(ctx, insertStatusEvent,
-		arg.SessionID,
-		arg.FromStatus,
-		arg.ToStatus,
-		arg.ActorType,
-		arg.ActorID,
-		arg.Reason,
 	)
 	return err
 }

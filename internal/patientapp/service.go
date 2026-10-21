@@ -78,7 +78,19 @@ func (s *Service) RequestOTP(ctx context.Context, rawPhone, purpose string) erro
 		}
 	}
 	switch purpose {
-	case "patient_login":
+	case "register":
+		// Nomor yang sudah punya akun ber-password diarahkan ke Masuk / Lupa password.
+		if acc, err := s.d.Q.GetPatientAccountByPhone(ctx, ph); err == nil && acc.PasswordHash != nil && acc.DeletedAt == nil {
+			return apperr.Conflict("conflict", "Nomor ini sudah terdaftar. Silakan masuk, atau pakai Lupa password.")
+		} else if err != nil && !app.IsNoRows(err) {
+			return err
+		}
+	case "reset_password":
+		if acc, err := s.d.Q.GetPatientAccountByPhone(ctx, ph); app.IsNoRows(err) || (err == nil && acc.DeletedAt != nil) {
+			return apperr.Field("phone", "Nomor ini belum terdaftar. Silakan daftar dulu.")
+		} else if err != nil {
+			return err
+		}
 	case "change_phone", "delete_account":
 		if !p.IsPatient() {
 			return apperr.ErrAuthExpired
@@ -140,7 +152,10 @@ func (s *Service) checkOTP(ctx context.Context, q *db.Queries, ph, purpose, code
 	if err != nil {
 		return err
 	}
-	if last.ConsumedAt != nil || s.d.Now().After(last.ExpiresAt) {
+	if last.ConsumedAt != nil {
+		return apperr.Field("code", "Kode sudah dipakai. Minta kode baru.")
+	}
+	if s.d.Now().After(last.ExpiresAt) {
 		return apperr.Field("code", "Kode kedaluwarsa. Minta kode baru.")
 	}
 	if last.Attempts >= otpMaxAttempts {
@@ -195,8 +210,53 @@ func (s *Service) candidate(account uuid.UUID, id string) (uuid.UUID, bool) {
 	return u, true
 }
 
-// Verify: OTP benar → akun pasien (dibuat bila belum ada) + token + status penautan data lama.
-func (s *Service) Verify(ctx context.Context, rawPhone, code, deviceID, platform string) (*VerifyResult, error) {
+const verifyTTL = 15 * time.Minute
+
+// VerifyCode: cek kode OTP daftar / lupa password lebih dulu (layar langsung memvalidasi kode, baru meminta
+// password). Kode hangus setelah benar; hasilnya token verifikasi bertanda tangan, berlaku 15 menit.
+func (s *Service) VerifyCode(ctx context.Context, rawPhone, purpose, code string) (string, time.Time, error) {
+	ph, err := normalize(rawPhone)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	if purpose != "register" && purpose != "reset_password" {
+		return "", time.Time{}, apperr.Field("purpose", "Tujuan kode tidak dikenal.")
+	}
+	if err := s.checkOTP(ctx, s.d.Q, ph, purpose, code); err != nil {
+		return "", time.Time{}, err
+	}
+	exp := s.d.Now().Add(verifyTTL)
+	return s.verifyToken(ph, purpose, exp), exp, nil
+}
+
+func (s *Service) verifyToken(ph, purpose string, exp time.Time) string {
+	payload := fmt.Sprintf("%s|%s|%d", ph, purpose, exp.Unix())
+	m := hmac.New(sha256.New, s.key)
+	m.Write([]byte("otp-verify|" + payload))
+	return fmt.Sprintf("%d.%s", exp.Unix(), hex.EncodeToString(m.Sum(nil)))
+}
+
+// checkVerifyToken: token dari VerifyCode untuk nomor & tujuan yang sama dan belum kedaluwarsa.
+func (s *Service) checkVerifyToken(ph, purpose, token string) error {
+	expStr, _, ok := strings.Cut(strings.TrimSpace(token), ".")
+	var unix int64
+	if ok {
+		_, err := fmt.Sscan(expStr, &unix)
+		ok = err == nil
+	}
+	exp := time.Unix(unix, 0)
+	if !ok || !hmac.Equal([]byte(s.verifyToken(ph, purpose, exp)), []byte(strings.TrimSpace(token))) {
+		return apperr.Field("verification_token", "Verifikasi nomor tidak valid. Minta kode baru.")
+	}
+	if s.d.Now().After(exp) {
+		return apperr.Field("verification_token", "Verifikasi nomor kedaluwarsa. Minta kode baru.")
+	}
+	return nil
+}
+
+// Register: daftar akun pasien = token verifikasi (purpose=register) + password baru (§4, sejak migrasi 011).
+// Nomor yang pernah login OTP (akun tanpa password) boleh mendaftar untuk membuat password.
+func (s *Service) Register(ctx context.Context, rawPhone, verification, password, deviceID, platform string) (*VerifyResult, error) {
 	ph, err := normalize(rawPhone)
 	if err != nil {
 		return nil, err
@@ -204,49 +264,170 @@ func (s *Service) Verify(ctx context.Context, rawPhone, code, deviceID, platform
 	if strings.TrimSpace(deviceID) == "" {
 		return nil, apperr.Field("device_id", "device_id wajib.")
 	}
-	// Di luar transaksi agar percobaan salah tetap tercatat.
-	if err := s.checkOTP(ctx, s.d.Q, ph, "patient_login", code); err != nil {
+	if err := validPassword(password); err != nil {
+		return nil, err
+	}
+	if acc, err := s.d.Q.GetPatientAccountByPhone(ctx, ph); err == nil && acc.PasswordHash != nil && acc.DeletedAt == nil {
+		return nil, apperr.Conflict("conflict", "Nomor ini sudah terdaftar. Silakan masuk, atau pakai Lupa password.")
+	}
+	if err := s.checkVerifyToken(ph, "register", verification); err != nil {
+		return nil, err
+	}
+	hash, err := authn.HashPassword(password)
+	if err != nil {
 		return nil, err
 	}
 	out := &VerifyResult{}
 	err = s.d.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error {
-		acc, err := q.UpsertPatientAccount(ctx, ph)
+		acc, err := q.CreatePatientAccountWithPassword(ctx, db.CreatePatientAccountWithPasswordParams{Phone: ph, PasswordHash: &hash})
 		if err != nil {
 			return err
 		}
-		if out.Tokens, err = s.auth.IssueSession(ctx, q, authn.SubjectPatient, acc.ID, auth.LoginInput{DeviceID: deviceID, Platform: platform}); err != nil {
+		if err := s.startSession(ctx, q, acc, deviceID, platform, out); err != nil {
 			return err
 		}
-		out.LinkStatus = "linked"
-		if acc.PatientID == nil {
-			matches, err := q.PatientsByPhone(ctx, &ph)
-			if err != nil {
-				return err
-			}
-			var free []db.PatientsByPhoneRow
-			for _, m := range matches {
-				if linked, err := q.PatientLinkedTo(ctx, &m.ID); err != nil {
-					return err
-				} else if !linked {
-					free = append(free, m)
-				}
-			}
-			switch len(free) {
-			case 0:
-				out.LinkStatus = "not_found"
-			case 1:
-				out.LinkStatus = "needs_confirmation"
-			default:
-				out.LinkStatus = "multiple_matches"
-			}
-			for _, m := range free {
-				out.Candidates = append(out.Candidates, Candidate{ID: s.sign(acc.ID, m.ID), MaskedName: maskName(m.Name)})
-			}
+		return app.Audit(ctx, q, app.AuditEntry{Action: "register", ObjectType: "patient_account", ObjectID: acc.ID.String(),
+			ActorType: "patient", ActorID: &acc.ID, PatientID: acc.PatientID})
+	})
+	return out, err
+}
+
+var errPatientLogin = apperr.New(401, "auth_invalid", "Nomor HP atau password salah.")
+
+// Login: nomor HP + password; kunci 5 menit setelah 5× salah (sama dengan staf).
+func (s *Service) Login(ctx context.Context, rawPhone, password, deviceID, platform string) (*VerifyResult, error) {
+	ph, err := normalize(rawPhone)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(deviceID) == "" {
+		return nil, apperr.Field("device_id", "device_id wajib.")
+	}
+	acc, err := s.d.Q.GetPatientAccountByPhone(ctx, ph)
+	if app.IsNoRows(err) || (err == nil && acc.DeletedAt != nil) {
+		authn.BurnTime(password)
+		return nil, errPatientLogin
+	}
+	if err != nil {
+		return nil, err
+	}
+	if acc.PasswordHash == nil {
+		// Akun lama (login OTP) belum punya password.
+		return nil, apperr.New(401, "auth_invalid", "Akun ini belum punya password. Pakai Lupa password untuk membuatnya.")
+	}
+	now := s.d.Now()
+	if acc.LockedUntil != nil && acc.LockedUntil.After(now) {
+		return nil, apperr.Locked(int(acc.LockedUntil.Sub(now).Seconds()) + 1)
+	}
+	ok, rehash := authn.CheckPassword(*acc.PasswordHash, password)
+	if !ok {
+		locked, err := s.d.Q.PatientLoginFailure(ctx, acc.ID)
+		if err != nil {
+			return nil, err
+		}
+		if locked != nil && locked.After(now) {
+			return nil, apperr.Locked(int(locked.Sub(now).Seconds()) + 1)
+		}
+		return nil, errPatientLogin
+	}
+	if rehash {
+		if h, err := authn.HashPassword(password); err == nil {
+			_ = s.d.Q.RehashPatientPassword(ctx, db.RehashPatientPasswordParams{ID: acc.ID, PasswordHash: &h})
+		}
+	}
+	out := &VerifyResult{}
+	err = s.d.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error {
+		if err := q.PatientLoginSuccess(ctx, acc.ID); err != nil {
+			return err
+		}
+		if err := s.startSession(ctx, q, acc, deviceID, platform, out); err != nil {
+			return err
 		}
 		return app.Audit(ctx, q, app.AuditEntry{Action: "login", ObjectType: "patient_account", ObjectID: acc.ID.String(),
 			ActorType: "patient", ActorID: &acc.ID, PatientID: acc.PatientID})
 	})
 	return out, err
+}
+
+// ResetPassword: lupa password = token verifikasi (purpose=reset_password) + password baru; semua sesi dicabut.
+func (s *Service) ResetPassword(ctx context.Context, rawPhone, verification, password string) error {
+	ph, err := normalize(rawPhone)
+	if err != nil {
+		return err
+	}
+	if err := validPassword(password); err != nil {
+		return err
+	}
+	acc, err := s.d.Q.GetPatientAccountByPhone(ctx, ph)
+	if app.IsNoRows(err) || (err == nil && acc.DeletedAt != nil) {
+		return apperr.Field("phone", "Nomor ini belum terdaftar. Silakan daftar dulu.")
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.checkVerifyToken(ph, "reset_password", verification); err != nil {
+		return err
+	}
+	hash, err := authn.HashPassword(password)
+	if err != nil {
+		return err
+	}
+	return s.d.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error {
+		if err := q.SetPatientPassword(ctx, db.SetPatientPasswordParams{ID: acc.ID, PasswordHash: &hash}); err != nil {
+			return err
+		}
+		if err := q.RevokeSubjectSessions(ctx, db.RevokeSubjectSessionsParams{SubjectType: db.SubjectTypePatient, SubjectID: acc.ID}); err != nil {
+			return err
+		}
+		return app.Audit(ctx, q, app.AuditEntry{Action: "password_reset", ObjectType: "patient_account", ObjectID: acc.ID.String(),
+			ActorType: "patient", ActorID: &acc.ID, PatientID: acc.PatientID})
+	})
+}
+
+func validPassword(pw string) error {
+	if len([]rune(pw)) < 8 {
+		return apperr.Field("password", "Password minimal 8 karakter.")
+	}
+	if len(pw) > 72 {
+		return apperr.Field("password", "Password terlalu panjang.")
+	}
+	return nil
+}
+
+// startSession: token + status penautan ke data pasien lama (nomor HP cocok) untuk layar Hubungkan (PS-03).
+func (s *Service) startSession(ctx context.Context, q *db.Queries, acc db.PatientAccount, deviceID, platform string, out *VerifyResult) error {
+	var err error
+	if out.Tokens, err = s.auth.IssueSession(ctx, q, authn.SubjectPatient, acc.ID, auth.LoginInput{DeviceID: deviceID, Platform: platform}); err != nil {
+		return err
+	}
+	out.LinkStatus = "linked"
+	if acc.PatientID != nil {
+		return nil
+	}
+	matches, err := q.PatientsByPhone(ctx, &acc.Phone)
+	if err != nil {
+		return err
+	}
+	var free []db.PatientsByPhoneRow
+	for _, m := range matches {
+		if linked, err := q.PatientLinkedTo(ctx, &m.ID); err != nil {
+			return err
+		} else if !linked {
+			free = append(free, m)
+		}
+	}
+	switch len(free) {
+	case 0:
+		out.LinkStatus = "not_found"
+	case 1:
+		out.LinkStatus = "needs_confirmation"
+	default:
+		out.LinkStatus = "multiple_matches"
+	}
+	for _, m := range free {
+		out.Candidates = append(out.Candidates, Candidate{ID: s.sign(acc.ID, m.ID), MaskedName: maskName(m.Name)})
+	}
+	return nil
 }
 
 func (s *Service) account(ctx context.Context) (db.PatientAccount, error) {
@@ -333,7 +514,7 @@ func errMismatch(n int32) error {
 }
 
 // Register: pasien baru dari aplikasi (HP = nomor akun, persetujuan wajib).
-func (s *Service) Register(ctx context.Context, in patients.Input) (*patients.Detail, error) {
+func (s *Service) RegisterPatient(ctx context.Context, in patients.Input) (*patients.Detail, error) {
 	acc, err := s.account(ctx)
 	if err != nil {
 		return nil, err
@@ -719,7 +900,6 @@ func (s *Service) ownBooking(ctx context.Context, q *db.Queries, id uuid.UUID) (
 
 // changeBooking: reschedule (start != nil) atau batal. Booking yang sudah jadi sesi: sesinya dibatalkan.
 func (s *Service) changeBooking(ctx context.Context, id uuid.UUID, start *time.Time, reason string) (bookings.Item, error) {
-	p := principal.From(ctx)
 	err := s.d.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error {
 		b, err := s.ownBooking(ctx, q, id)
 		if err != nil {
@@ -747,8 +927,8 @@ func (s *Service) changeBooking(ctx context.Context, id uuid.UUID, start *time.T
 				if _, err := q.SetSessionStatus(ctx, db.SetSessionStatusParams{ID: ses.ID, Status: db.SessionStatusCancelled, Reason: &r, At: ptr(s.d.Now())}); err != nil {
 					return err
 				}
-				if err := q.InsertStatusEvent(ctx, db.InsertStatusEventParams{SessionID: ses.ID, FromStatus: db.NullSessionStatus{SessionStatus: ses.Status, Valid: true},
-					ToStatus: db.SessionStatusCancelled, ActorType: db.SubjectTypePatient, ActorID: &p.ID, Reason: &r}); err != nil {
+				if err := app.Audit(ctx, q, app.AuditEntry{Action: "session_status", ObjectType: "session", ObjectID: ses.ID.String(),
+					Meta: map[string]any{"from": ses.Status, "to": db.SessionStatusCancelled, "reason": r}}); err != nil {
 					return err
 				}
 			}
@@ -820,12 +1000,8 @@ func (s *Service) DeleteAccount(ctx context.Context, code string) (time.Time, er
 	if err := s.checkOTP(ctx, s.d.Q, acc.Phone, "delete_account", code); err != nil {
 		return time.Time{}, err
 	}
-	var at time.Time
+	at := s.d.Now()
 	err = s.d.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error {
-		var err error
-		if at, err = q.CreateDeletionRequest(ctx, acc.ID); err != nil {
-			return err
-		}
 		if err := q.DeletePatientAccount(ctx, acc.ID); err != nil {
 			return err
 		}

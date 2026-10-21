@@ -2,8 +2,8 @@ openapi: 3.0.3
 info:
   title: One Lotus API
   version: 1.0.0-draft
-  description: Kontrak FE ↔ BE untuk aplikasi staf (Flutter), aplikasi pasien, dan web intake. Backend Go, database Supabase (Postgres). Lihat
-    docs/backend-spec.md untuk konvensi (amplop respons, error, idempotensi, sinkron offline, state machine).
+  description: Kontrak FE ↔ BE untuk aplikasi staf (Flutter), dan aplikasi pasien. Backend Go, database Supabase (Postgres). Lihat docs/backend-spec.md
+    untuk konvensi (amplop respons, error, idempotensi, sinkron offline, state machine).
 servers:
 - url: https://api.onelotus.id
   description: Produksi (contoh)
@@ -15,7 +15,6 @@ tags:
 - name: Sistem & autentikasi
 - name: Notifikasi & pencarian
 - name: Pasien
-- name: Intake QR (WB-01)
 - name: Jadwal & sesi
 - name: Booking
 - name: Rekam sesi
@@ -326,12 +325,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
       security: []
-  /v1/auth/patient/verify:
+  /v1/auth/patient/otp/verify:
     post:
       tags:
       - Sistem & autentikasi
-      summary: Verifikasi OTP → token + status penautan data
-      operationId: postAuthPatientVerify
+      summary: Cek kode OTP (daftar / lupa password) → token verifikasi; kode hangus setelah benar
+      operationId: postAuthPatientOtpVerify
       description: '**Peran:** publik · **Layar:** PS-02 · **Fase:** 3'
       x-roles: publik
       x-screens: PS-02
@@ -341,7 +340,89 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/OtpVerify'
+              $ref: '#/components/schemas/OtpCheck'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OtpCheckResult'
+                required:
+                - data
+        '422':
+          description: 'Kode error: `validation`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: 'Kode error: `rate_limited`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security: []
+  /v1/auth/patient/register:
+    post:
+      tags:
+      - Sistem & autentikasi
+      summary: 'Daftar akun pasien: token verifikasi (purpose=register) + buat password → token + status penautan data'
+      operationId: postAuthPatientRegister
+      description: '**Peran:** publik · **Layar:** PS-02 · **Fase:** 3'
+      x-roles: publik
+      x-screens: PS-02
+      x-phase: 3
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatientRegister'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PatientAuthResult'
+                required:
+                - data
+        '409':
+          description: 'Kode error: `conflict`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 'Kode error: `validation`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security: []
+  /v1/auth/patient/login:
+    post:
+      tags:
+      - Sistem & autentikasi
+      summary: Login pasien (nomor HP + password); kunci 5 menit setelah 5× gagal
+      operationId: postAuthPatientLogin
+      description: '**Peran:** publik · **Layar:** PS-02 · **Fase:** 3'
+      x-roles: publik
+      x-screens: PS-02
+      x-phase: 3
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatientLogin'
       responses:
         '200':
           description: Berhasil
@@ -354,6 +435,44 @@ paths:
                     $ref: '#/components/schemas/PatientAuthResult'
                 required:
                 - data
+        '401':
+          description: 'Kode error: `auth_invalid`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 'Kode error: `validation`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '423':
+          description: 'Kode error: `account_locked`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security: []
+  /v1/auth/patient/password/reset:
+    post:
+      tags:
+      - Sistem & autentikasi
+      summary: 'Lupa password: token verifikasi (purpose=reset_password) + password baru; sesi lain dicabut'
+      operationId: postAuthPatientPasswordReset
+      description: '**Peran:** publik · **Layar:** PS-02 · **Fase:** 3'
+      x-roles: publik
+      x-screens: PS-02
+      x-phase: 3
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatientPasswordReset'
+      responses:
+        '204':
+          description: Berhasil tanpa isi
         '422':
           description: 'Kode error: `validation`'
           content:
@@ -1586,316 +1705,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-  /v1/public/intake/{branch_token}:
-    get:
-      tags:
-      - Intake QR (WB-01)
-      summary: Info cabang untuk form intake
-      operationId: getPublicIntakeBranch_token
-      description: '**Peran:** publik · **Layar:** WB-01 · **Fase:** 1'
-      x-roles: publik
-      x-screens: WB-01
-      x-phase: 1
-      parameters:
-      - name: branch_token
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: Berhasil
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    type: object
-                    properties:
-                      branch_name:
-                        type: string
-                      policy_version:
-                        type: string
-                      policy_url:
-                        type: string
-                    required:
-                    - branch_name
-                    - policy_version
-                    - policy_url
-                required:
-                - data
-        '404':
-          description: 'Kode error: `not_found`'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-      security: []
-  /v1/public/intake/uploads:
-    post:
-      tags:
-      - Intake QR (WB-01)
-      summary: Signed URL unggah foto rontgen (maks 3)
-      operationId: postPublicIntakeUploads
-      description: '**Peran:** publik · **Layar:** WB-01 · **Fase:** 1'
-      x-roles: publik
-      x-screens: WB-01
-      x-phase: 1
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                branch_token:
-                  type: string
-                mime:
-                  type: string
-                size_bytes:
-                  type: integer
-              required:
-              - branch_token
-              - mime
-              - size_bytes
-      responses:
-        '201':
-          description: Berhasil
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    $ref: '#/components/schemas/UploadTicket'
-                required:
-                - data
-        '422':
-          description: 'Kode error: `validation`'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-      security: []
-  /v1/public/intake:
-    post:
-      tags:
-      - Intake QR (WB-01)
-      summary: Kirim form intake → nomor antrian
-      operationId: postPublicIntake
-      description: '**Peran:** publik · **Layar:** WB-01, WB-01b · **Fase:** 1'
-      x-roles: publik
-      x-screens: WB-01, WB-01b
-      x-phase: 1
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/IntakeSubmissionInput'
-      responses:
-        '201':
-          description: Berhasil
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    $ref: '#/components/schemas/IntakeReceipt'
-                required:
-                - data
-        '422':
-          description: 'Kode error: `validation`'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '429':
-          description: 'Kode error: `rate_limited`'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-      security: []
-  /v1/intake:
-    get:
-      tags:
-      - Intake QR (WB-01)
-      summary: Daftar intake masuk (polling 10 dtk / push)
-      operationId: getIntake
-      description: '**Peran:** kasir, owner · **Layar:** KS-02 · **Fase:** 1'
-      x-roles: kasir, owner
-      x-screens: KS-02
-      x-phase: 1
-      parameters:
-      - name: status
-        in: query
-        required: false
-        schema:
-          type: string
-      - $ref: '#/components/parameters/BranchId'
-      responses:
-        '200':
-          description: Berhasil
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/IntakeSubmission'
-                  page:
-                    $ref: '#/components/schemas/PageInfo'
-                required:
-                - data
-                - page
-        '401':
-          description: 'Kode error: `auth_expired`'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '403':
-          description: 'Kode error: `forbidden`'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /v1/intake/{id}/process:
-    post:
-      tags:
-      - Intake QR (WB-01)
-      summary: Buat pasien / tautkan ke pasien lama / tolak
-      operationId: postIntakeIdProcess
-      description: '**Peran:** kasir, owner · **Layar:** KS-02, ST-08 · **Fase:** 1'
-      x-roles: kasir, owner
-      x-screens: KS-02, ST-08
-      x-phase: 1
-      parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - $ref: '#/components/parameters/BranchId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/IntakeProcess'
-      responses:
-        '200':
-          description: Berhasil
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    type: object
-                    properties:
-                      patient:
-                        $ref: '#/components/schemas/Patient'
-                      session:
-                        allOf:
-                        - $ref: '#/components/schemas/Session'
-                        nullable: true
-                    required:
-                    - patient
-                required:
-                - data
-        '401':
-          description: 'Kode error: `auth_expired`'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '403':
-          description: 'Kode error: `forbidden`'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: 'Kode error: `not_found`'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '409':
-          description: 'Kode error: `duplicate_patient`'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '422':
-          description: 'Kode error: `validation`'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /v1/branches/{id}/intake-token/rotate:
-    post:
-      tags:
-      - Intake QR (WB-01)
-      summary: Ganti QR intake cabang
-      operationId: postBranchesIdIntakeTokenRotate
-      description: '**Peran:** owner · **Layar:** KS-02 · **Fase:** 1'
-      x-roles: owner
-      x-screens: KS-02
-      x-phase: 1
-      parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - $ref: '#/components/parameters/BranchId'
-      responses:
-        '200':
-          description: Berhasil
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    type: object
-                    properties:
-                      intake_url:
-                        type: string
-                      token:
-                        type: string
-                    required:
-                    - intake_url
-                    - token
-                required:
-                - data
-        '401':
-          description: 'Kode error: `auth_expired`'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '403':
-          description: 'Kode error: `forbidden`'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: 'Kode error: `not_found`'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
   /v1/sessions:
     get:
       tags:
@@ -2923,7 +2732,7 @@ paths:
     get:
       tags:
       - Rekam sesi
-      summary: Rekam sesi (prefill dari sesi lalu & intake bila belum ada)
+      summary: Rekam sesi (prefill dari sesi lalu bila belum ada)
       operationId: getSessionsIdRecord
       description: '**Peran:** terapis, owner👁, kasir👁ringkasan · **Layar:** TR-04, TR-08 · **Fase:** 1'
       x-roles: terapis, owner👁, kasir👁ringkasan
@@ -8936,7 +8745,7 @@ paths:
     get:
       tags:
       - Webhook & realtime
-      summary: 'Server-Sent Events: payment.updated, intake.new, session.updated (opsional; fallback polling)'
+      summary: 'Server-Sent Events: payment.updated, session.updated (opsional; fallback polling)'
       operationId: getEvents
       description: '**Peran:** staf, pasien · **Layar:** KS-02, KS-10, TR-01 · **Fase:** 2'
       x-roles: staf, pasien
@@ -9261,20 +9070,53 @@ components:
         purpose:
           type: string
           enum:
-          - patient_login
+          - register
+          - reset_password
           - change_phone
           - delete_account
       required:
       - phone
       - purpose
-    OtpVerify:
+    OtpCheck:
       type: object
       properties:
         phone:
           type: string
+        purpose:
+          type: string
+          enum:
+          - register
+          - reset_password
         code:
           type: string
           pattern: ^[0-9]{6}$
+      required:
+      - phone
+      - purpose
+      - code
+    OtpCheckResult:
+      type: object
+      properties:
+        verification_token:
+          type: string
+          description: Bukti nomor terverifikasi, berlaku 15 menit
+        expires_at:
+          type: string
+          format: date-time
+      required:
+      - verification_token
+      - expires_at
+    PatientRegister:
+      type: object
+      properties:
+        phone:
+          type: string
+        verification_token:
+          type: string
+          description: Dari POST /v1/auth/patient/otp/verify (purpose=register)
+        password:
+          type: string
+          minLength: 8
         device_id:
           type: string
         platform:
@@ -9284,8 +9126,42 @@ components:
           - ios
       required:
       - phone
-      - code
+      - verification_token
+      - password
       - device_id
+    PatientLogin:
+      type: object
+      properties:
+        phone:
+          type: string
+        password:
+          type: string
+        device_id:
+          type: string
+        platform:
+          type: string
+          enum:
+          - android
+          - ios
+      required:
+      - phone
+      - password
+      - device_id
+    PatientPasswordReset:
+      type: object
+      properties:
+        phone:
+          type: string
+        verification_token:
+          type: string
+          description: Dari POST /v1/auth/patient/otp/verify (purpose=reset_password)
+        password:
+          type: string
+          minLength: 8
+      required:
+      - phone
+      - verification_token
+      - password
     PatientAuthResult:
       type: object
       properties:
@@ -9931,148 +9807,6 @@ components:
         xray_url:
           type: string
           nullable: true
-    IntakeSubmissionInput:
-      type: object
-      properties:
-        branch_token:
-          type: string
-          description: Token dari QR cabang
-        name:
-          type: string
-        birth_date:
-          type: string
-          format: date
-        birth_place:
-          type: string
-          nullable: true
-        gender:
-          type: string
-          enum:
-          - male
-          - female
-        phone:
-          type: string
-        address:
-          type: string
-          nullable: true
-        occupation:
-          type: string
-          nullable: true
-        hobby:
-          type: string
-          nullable: true
-        height_cm:
-          type: integer
-          nullable: true
-        weight_kg:
-          type: number
-          nullable: true
-        complaint:
-          type: string
-        cause:
-          type: string
-          nullable: true
-        injury_duration_value:
-          type: integer
-          nullable: true
-        injury_duration_unit:
-          type: string
-          enum:
-          - day
-          - week
-          - month
-          - year
-          nullable: true
-        xray_upload_ids:
-          type: array
-          items:
-            type: string
-            format: uuid
-          description: Maks 3, dari POST /v1/public/intake/uploads
-        consent:
-          $ref: '#/components/schemas/ConsentInput'
-      required:
-      - branch_token
-      - name
-      - birth_date
-      - gender
-      - phone
-      - complaint
-      - consent
-    IntakeReceipt:
-      type: object
-      properties:
-        queue_number:
-          type: string
-          example: A-07
-        submitted_at:
-          type: string
-          format: date-time
-      required:
-      - queue_number
-    IntakeSubmission:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        queue_number:
-          type: string
-        status:
-          type: string
-          enum:
-          - new
-          - processed
-          - merged
-          - rejected
-        submitted_at:
-          type: string
-          format: date-time
-        payload:
-          $ref: '#/components/schemas/IntakeSubmissionInput'
-        duplicates:
-          type: array
-          items:
-            $ref: '#/components/schemas/DuplicateCandidate'
-        patient_id:
-          type: string
-          format: uuid
-          nullable: true
-        overdue:
-          type: boolean
-          description: Belum diproses > 24 jam
-      required:
-      - id
-      - queue_number
-      - status
-    IntakeProcess:
-      type: object
-      properties:
-        action:
-          type: string
-          enum:
-          - create_patient
-          - link_existing
-          - reject
-        patient:
-          allOf:
-          - $ref: '#/components/schemas/PatientInput'
-          nullable: true
-        existing_patient_id:
-          type: string
-          format: uuid
-          nullable: true
-        reason:
-          type: string
-          nullable: true
-        then:
-          type: string
-          enum:
-          - schedule
-          - mark_arrived_walk_in
-          nullable: true
-      required:
-      - action
     Slot:
       type: object
       properties:

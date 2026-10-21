@@ -49,11 +49,23 @@ func (StrictUnimplemented) PostAuthLogout(context.Context, PostAuthLogoutRequest
 	return nil, ErrNotImplemented
 }
 
+func (StrictUnimplemented) PostAuthPatientLogin(context.Context, PostAuthPatientLoginRequestObject) (PostAuthPatientLoginResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (StrictUnimplemented) PostAuthPatientOtp(context.Context, PostAuthPatientOtpRequestObject) (PostAuthPatientOtpResponseObject, error) {
 	return nil, ErrNotImplemented
 }
 
-func (StrictUnimplemented) PostAuthPatientVerify(context.Context, PostAuthPatientVerifyRequestObject) (PostAuthPatientVerifyResponseObject, error) {
+func (StrictUnimplemented) PostAuthPatientOtpVerify(context.Context, PostAuthPatientOtpVerifyRequestObject) (PostAuthPatientOtpVerifyResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (StrictUnimplemented) PostAuthPatientPasswordReset(context.Context, PostAuthPatientPasswordResetRequestObject) (PostAuthPatientPasswordResetResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (StrictUnimplemented) PostAuthPatientRegister(context.Context, PostAuthPatientRegisterRequestObject) (PostAuthPatientRegisterResponseObject, error) {
 	return nil, ErrNotImplemented
 }
 
@@ -114,10 +126,6 @@ func (StrictUnimplemented) PostBranches(context.Context, PostBranchesRequestObje
 }
 
 func (StrictUnimplemented) PatchBranchesId(context.Context, PatchBranchesIdRequestObject) (PatchBranchesIdResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (StrictUnimplemented) PostBranchesIdIntakeTokenRotate(context.Context, PostBranchesIdIntakeTokenRotateRequestObject) (PostBranchesIdIntakeTokenRotateResponseObject, error) {
 	return nil, ErrNotImplemented
 }
 
@@ -194,14 +202,6 @@ func (StrictUnimplemented) PostExports(context.Context, PostExportsRequestObject
 }
 
 func (StrictUnimplemented) GetExportsId(context.Context, GetExportsIdRequestObject) (GetExportsIdResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (StrictUnimplemented) GetIntake(context.Context, GetIntakeRequestObject) (GetIntakeResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (StrictUnimplemented) PostIntakeIdProcess(context.Context, PostIntakeIdProcessRequestObject) (PostIntakeIdProcessResponseObject, error) {
 	return nil, ErrNotImplemented
 }
 
@@ -486,18 +486,6 @@ func (StrictUnimplemented) PostPaymentsIdVerify(context.Context, PostPaymentsIdV
 }
 
 func (StrictUnimplemented) PostPublicBookings(context.Context, PostPublicBookingsRequestObject) (PostPublicBookingsResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (StrictUnimplemented) PostPublicIntake(context.Context, PostPublicIntakeRequestObject) (PostPublicIntakeResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (StrictUnimplemented) PostPublicIntakeUploads(context.Context, PostPublicIntakeUploadsRequestObject) (PostPublicIntakeUploadsResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (StrictUnimplemented) GetPublicIntakeBranchToken(context.Context, GetPublicIntakeBranchTokenRequestObject) (GetPublicIntakeBranchTokenResponseObject, error) {
 	return nil, ErrNotImplemented
 }
 

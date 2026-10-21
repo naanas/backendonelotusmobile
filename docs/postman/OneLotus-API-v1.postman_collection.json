@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "967cf821-6765-592b-9ef6-f2b23ea4d97a",
     "name": "One Lotus API v1",
-    "description": "Dibuat otomatis dari docs/openapi.yaml oleh tools/postman.py.\n\nMulai: 'Sistem & autentikasi' → POST /v1/auth/staff/login (username/password dari variabel) — token staf tersimpan otomatis.\nPasien: POST /v1/auth/patient/otp lalu /v1/auth/patient/verify (isi kode OTP dari WA) — token pasien tersimpan otomatis.\nRequest POST pembuat data menyimpan id ke variabel (patientId, invoiceId, …). Idempotency-Key diisi {{$guid}} otomatis.",
+    "description": "Dibuat otomatis dari docs/openapi.yaml oleh tools/postman.py.\n\nMulai: 'Sistem & autentikasi' → POST /v1/auth/staff/login (username/password dari variabel) — token staf tersimpan otomatis.\nPasien: POST /v1/auth/patient/login (patientPhone + patientPassword). Belum punya akun: POST /v1/auth/patient/otp (purpose=register) lalu /v1/auth/patient/register (kode OTP dari WA + password) — token pasien tersimpan otomatis.\nRequest POST pembuat data menyimpan id ke variabel (patientId, invoiceId, …). Idempotency-Key diisi {{$guid}} otomatis.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -478,7 +478,7 @@
             "description": "Kirim OTP WhatsApp (ulang ≥60 dtk, maks 5×/jam)\n\n**Peran:** publik · **Layar:** PS-02, PS-20 · **Fase:** 3",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"phone\": \"{{patientPhone}}\",\n  \"purpose\": \"patient_login\"\n}",
+              "raw": "{\n  \"phone\": \"{{patientPhone}}\",\n  \"purpose\": \"register\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -501,7 +501,7 @@
           ]
         },
         {
-          "name": "POST /v1/auth/patient/verify — Verifikasi OTP → token + status penautan data",
+          "name": "POST /v1/auth/patient/otp/verify — Cek kode OTP (daftar / lupa password) → token verifikasi; kode hangus setelah benar",
           "request": {
             "method": "POST",
             "header": [
@@ -522,7 +522,7 @@
               "type": "noauth"
             },
             "url": {
-              "raw": "{{baseUrl}}/v1/auth/patient/verify",
+              "raw": "{{baseUrl}}/v1/auth/patient/otp/verify",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -530,15 +530,76 @@
                 "v1",
                 "auth",
                 "patient",
+                "otp",
                 "verify"
               ],
               "query": [],
               "variable": []
             },
-            "description": "Verifikasi OTP → token + status penautan data\n\n**Peran:** publik · **Layar:** PS-02 · **Fase:** 3",
+            "description": "Cek kode OTP (daftar / lupa password) → token verifikasi; kode hangus setelah benar\n\n**Peran:** publik · **Layar:** PS-02 · **Fase:** 3",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"phone\": \"{{patientPhone}}\",\n  \"code\": \"123456\",\n  \"device_id\": \"{{deviceId}}\",\n  \"platform\": \"android\"\n}",
+              "raw": "{\n  \"phone\": \"{{patientPhone}}\",\n  \"purpose\": \"register\",\n  \"code\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json ? (()=>{try{return pm.response.json()}catch(e){return {}}})() : {};",
+                  "const d = j.data || {};",
+                  "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /v1/auth/patient/register — Daftar akun pasien: token verifikasi (purpose=register) + buat password → token + status penautan data",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-App-Version",
+                "value": "{{appVersion}}"
+              },
+              {
+                "key": "X-Device-Id",
+                "value": "{{deviceId}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/auth/patient/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "auth",
+                "patient",
+                "register"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "Daftar akun pasien: token verifikasi (purpose=register) + buat password → token + status penautan data\n\n**Peran:** publik · **Layar:** PS-02 · **Fase:** 3",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"{{patientPhone}}\",\n  \"verification_token\": \"teks\",\n  \"password\": \"{{patientPassword}}\",\n  \"device_id\": \"{{deviceId}}\",\n  \"platform\": \"android\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -556,6 +617,129 @@
                   "const d = j.data || {};",
                   "const t = d.tokens || {};",
                   "if (t.access_token) { pm.collectionVariables.set('patientToken', t.access_token); pm.collectionVariables.set('patientRefresh', t.refresh_token); }",
+                  "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /v1/auth/patient/login — Login pasien (nomor HP + password); kunci 5 menit setelah 5× gagal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-App-Version",
+                "value": "{{appVersion}}"
+              },
+              {
+                "key": "X-Device-Id",
+                "value": "{{deviceId}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/auth/patient/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "auth",
+                "patient",
+                "login"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "Login pasien (nomor HP + password); kunci 5 menit setelah 5× gagal\n\n**Peran:** publik · **Layar:** PS-02 · **Fase:** 3",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"{{patientPhone}}\",\n  \"password\": \"{{patientPassword}}\",\n  \"device_id\": \"{{deviceId}}\",\n  \"platform\": \"android\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json ? (()=>{try{return pm.response.json()}catch(e){return {}}})() : {};",
+                  "const d = j.data || {};",
+                  "const t = d.tokens || {};",
+                  "if (t.access_token) { pm.collectionVariables.set('patientToken', t.access_token); pm.collectionVariables.set('patientRefresh', t.refresh_token); }",
+                  "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /v1/auth/patient/password/reset — Lupa password: token verifikasi (purpose=reset_password) + password baru; sesi lain dicabut",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-App-Version",
+                "value": "{{appVersion}}"
+              },
+              {
+                "key": "X-Device-Id",
+                "value": "{{deviceId}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/auth/patient/password/reset",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "auth",
+                "patient",
+                "password",
+                "reset"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "Lupa password: token verifikasi (purpose=reset_password) + password baru; sesi lain dicabut\n\n**Peran:** publik · **Layar:** PS-02 · **Fase:** 3",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"{{patientPhone}}\",\n  \"verification_token\": \"teks\",\n  \"password\": \"{{patientPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json ? (()=>{try{return pm.response.json()}catch(e){return {}}})() : {};",
+                  "const d = j.data || {};",
                   "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
                 ]
               }
@@ -2231,392 +2415,6 @@
       ]
     },
     {
-      "name": "Intake QR (WB-01)",
-      "description": "",
-      "item": [
-        {
-          "name": "GET /v1/public/intake/{branch_token} — Info cabang untuk form intake",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "X-App-Version",
-                "value": "{{appVersion}}"
-              },
-              {
-                "key": "X-Device-Id",
-                "value": "{{deviceId}}"
-              }
-            ],
-            "auth": {
-              "type": "noauth"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/v1/public/intake/:branch_token",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "v1",
-                "public",
-                "intake",
-                ":branch_token"
-              ],
-              "query": [],
-              "variable": [
-                {
-                  "key": "branch_token",
-                  "value": "{{intakeId}}"
-                }
-              ]
-            },
-            "description": "Info cabang untuk form intake\n\n**Peran:** publik · **Layar:** WB-01 · **Fase:** 1"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "const j = pm.response.json ? (()=>{try{return pm.response.json()}catch(e){return {}}})() : {};",
-                  "const d = j.data || {};",
-                  "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "POST /v1/public/intake/uploads — Signed URL unggah foto rontgen (maks 3)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "X-App-Version",
-                "value": "{{appVersion}}"
-              },
-              {
-                "key": "X-Device-Id",
-                "value": "{{deviceId}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "auth": {
-              "type": "noauth"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/v1/public/intake/uploads",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "v1",
-                "public",
-                "intake",
-                "uploads"
-              ],
-              "query": [],
-              "variable": []
-            },
-            "description": "Signed URL unggah foto rontgen (maks 3)\n\n**Peran:** publik · **Layar:** WB-01 · **Fase:** 1",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"branch_token\": \"{{intakeToken}}\",\n  \"mime\": \"image/jpeg\",\n  \"size_bytes\": 1\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "const j = pm.response.json ? (()=>{try{return pm.response.json()}catch(e){return {}}})() : {};",
-                  "const d = j.data || {};",
-                  "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "POST /v1/public/intake — Kirim form intake → nomor antrian",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "X-App-Version",
-                "value": "{{appVersion}}"
-              },
-              {
-                "key": "X-Device-Id",
-                "value": "{{deviceId}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "auth": {
-              "type": "noauth"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/v1/public/intake",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "v1",
-                "public",
-                "intake"
-              ],
-              "query": [],
-              "variable": []
-            },
-            "description": "Kirim form intake → nomor antrian\n\n**Peran:** publik · **Layar:** WB-01, WB-01b · **Fase:** 1",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"branch_token\": \"{{intakeToken}}\",\n  \"name\": \"Contoh\",\n  \"birth_date\": \"2026-10-21\",\n  \"gender\": \"male\",\n  \"phone\": \"{{patientPhone}}\",\n  \"complaint\": \"Nyeri punggung bawah\",\n  \"xray_upload_ids\": [\n    \"00000000-0000-0000-0000-000000000000\"\n  ],\n  \"consent\": {\n    \"policy_version\": \"app\",\n    \"health_data\": true,\n    \"reminders\": true,\n    \"promo\": true\n  }\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "const j = pm.response.json ? (()=>{try{return pm.response.json()}catch(e){return {}}})() : {};",
-                  "const d = j.data || {};",
-                  "const obj = d.booking || d.invoice || d; if (obj && obj.id) pm.collectionVariables.set('intakeId', obj.id);",
-                  "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "GET /v1/intake — Daftar intake masuk (polling 10 dtk / push)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "X-App-Version",
-                "value": "{{appVersion}}"
-              },
-              {
-                "key": "X-Device-Id",
-                "value": "{{deviceId}}"
-              },
-              {
-                "key": "X-Branch-Id",
-                "value": "{{branchId}}",
-                "disabled": true
-              }
-            ],
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{staffToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "url": {
-              "raw": "{{baseUrl}}/v1/intake",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "v1",
-                "intake"
-              ],
-              "query": [
-                {
-                  "key": "status",
-                  "value": "teks",
-                  "disabled": true,
-                  "description": ""
-                }
-              ],
-              "variable": []
-            },
-            "description": "Daftar intake masuk (polling 10 dtk / push)\n\n**Peran:** kasir, owner · **Layar:** KS-02 · **Fase:** 1"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "const j = pm.response.json ? (()=>{try{return pm.response.json()}catch(e){return {}}})() : {};",
-                  "const d = j.data || {};",
-                  "const list = Array.isArray(j.data) ? j.data : (d.items || []);",
-                  "if (list.length && list[0].id && !pm.collectionVariables.get('intakeId')) pm.collectionVariables.set('intakeId', list[0].id);",
-                  "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "POST /v1/intake/{id}/process — Buat pasien / tautkan ke pasien lama / tolak",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "X-App-Version",
-                "value": "{{appVersion}}"
-              },
-              {
-                "key": "X-Device-Id",
-                "value": "{{deviceId}}"
-              },
-              {
-                "key": "X-Branch-Id",
-                "value": "{{branchId}}",
-                "disabled": true
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{staffToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "url": {
-              "raw": "{{baseUrl}}/v1/intake/:id/process",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "v1",
-                "intake",
-                ":id",
-                "process"
-              ],
-              "query": [],
-              "variable": [
-                {
-                  "key": "id",
-                  "value": "{{intakeId}}"
-                }
-              ]
-            },
-            "description": "Buat pasien / tautkan ke pasien lama / tolak\n\n**Peran:** kasir, owner · **Layar:** KS-02, ST-08 · **Fase:** 1",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"action\": \"create_patient\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "const j = pm.response.json ? (()=>{try{return pm.response.json()}catch(e){return {}}})() : {};",
-                  "const d = j.data || {};",
-                  "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "POST /v1/branches/{id}/intake-token/rotate — Ganti QR intake cabang",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "X-App-Version",
-                "value": "{{appVersion}}"
-              },
-              {
-                "key": "X-Device-Id",
-                "value": "{{deviceId}}"
-              },
-              {
-                "key": "X-Branch-Id",
-                "value": "{{branchId}}",
-                "disabled": true
-              }
-            ],
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{staffToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "url": {
-              "raw": "{{baseUrl}}/v1/branches/:id/intake-token/rotate",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "v1",
-                "branches",
-                ":id",
-                "intake-token",
-                "rotate"
-              ],
-              "query": [],
-              "variable": [
-                {
-                  "key": "id",
-                  "value": "{{branchId}}"
-                }
-              ]
-            },
-            "description": "Ganti QR intake cabang\n\n**Peran:** owner · **Layar:** KS-02 · **Fase:** 1"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "const j = pm.response.json ? (()=>{try{return pm.response.json()}catch(e){return {}}})() : {};",
-                  "const d = j.data || {};",
-                  "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
       "name": "Jadwal & sesi",
       "description": "",
       "item": [
@@ -3974,7 +3772,7 @@
       "description": "",
       "item": [
         {
-          "name": "GET /v1/sessions/{id}/record — Rekam sesi (prefill dari sesi lalu & intake bila belum ada)",
+          "name": "GET /v1/sessions/{id}/record — Rekam sesi (prefill dari sesi lalu bila belum ada)",
           "request": {
             "method": "GET",
             "header": [
@@ -4021,7 +3819,7 @@
                 }
               ]
             },
-            "description": "Rekam sesi (prefill dari sesi lalu & intake bila belum ada)\n\n**Peran:** terapis, owner👁, kasir👁ringkasan · **Layar:** TR-04, TR-08 · **Fase:** 1"
+            "description": "Rekam sesi (prefill dari sesi lalu bila belum ada)\n\n**Peran:** terapis, owner👁, kasir👁ringkasan · **Layar:** TR-04, TR-08 · **Fase:** 1"
           },
           "event": [
             {
@@ -12095,7 +11893,7 @@
           ]
         },
         {
-          "name": "GET /v1/events — Server-Sent Events: payment.updated, intake.new, session.updated (opsional; fallback polling)",
+          "name": "GET /v1/events — Server-Sent Events: payment.updated, session.updated (opsional; fallback polling)",
           "request": {
             "method": "GET",
             "header": [
@@ -12135,7 +11933,7 @@
               "query": [],
               "variable": []
             },
-            "description": "Server-Sent Events: payment.updated, intake.new, session.updated (opsional; fallback polling)\n\n**Peran:** staf, pasien · **Layar:** KS-02, KS-10, TR-01 · **Fase:** 2"
+            "description": "Server-Sent Events: payment.updated, session.updated (opsional; fallback polling)\n\n**Peran:** staf, pasien · **Layar:** KS-02, KS-10, TR-01 · **Fase:** 2"
           },
           "event": [
             {
@@ -12402,11 +12200,11 @@
       "value": ""
     },
     {
-      "key": "intakeToken",
+      "key": "patientPhone",
       "value": ""
     },
     {
-      "key": "patientPhone",
+      "key": "patientPassword",
       "value": ""
     },
     {
@@ -12475,10 +12273,6 @@
     },
     {
       "key": "handoverId",
-      "value": ""
-    },
-    {
-      "key": "intakeId",
       "value": ""
     },
     {

@@ -1,4 +1,4 @@
-// Package events: siaran event ringan di dalam proses untuk SSE GET /v1/events (payment.updated, intake.new,
+// Package events: siaran event ringan di dalam proses untuk SSE GET /v1/events (payment.updated,
 // session.updated). Satu instance server; klien tetap bisa polling bila koneksi SSE putus.
 package events
 

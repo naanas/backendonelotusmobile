@@ -33,7 +33,7 @@ STR_HINTS = {
     "voucher_code": None, "policy_version": "app", "period": "2026-10", "device_name": "Postman",
     "app_version": "{{appVersion}}", "title": "Uji Postman", "body": "Uji Postman", "label": "Rumah", "key": "uji_postman",
     "description": "Uji Postman", "new_password": "{{newPassword}}", "old_password": "{{password}}",
-    "branch_token": "{{intakeToken}}", "mime": "image/jpeg", "complaint": "Nyeri punggung bawah", "reason_code": "other",
+    "mime": "image/jpeg", "complaint": "Nyeri punggung bawah", "reason_code": "other",
     "push_token": "token-fcm-uji", "captcha_token": "uji", "text": "Uji Postman",
 }
 STR_HINTS["phone"] = "{{patientPhone}}"
@@ -136,7 +136,7 @@ def tests_for(method, path, segments):
         js += ["if (d.access_token) { pm.collectionVariables.set('staffToken', d.access_token); pm.collectionVariables.set('staffRefresh', d.refresh_token); }"]
     elif path == "/v1/auth/refresh":
         js += ["if (d.access_token) { pm.collectionVariables.set('staffToken', d.access_token); pm.collectionVariables.set('staffRefresh', d.refresh_token); }"]
-    elif path == "/v1/auth/patient/verify":
+    elif path in ("/v1/auth/patient/register", "/v1/auth/patient/login"):
         js += ["const t = d.tokens || {};",
                "if (t.access_token) { pm.collectionVariables.set('patientToken', t.access_token); pm.collectionVariables.set('patientRefresh', t.refresh_token); }"]
     elif method == "post" and path.endswith("/payments"):
@@ -194,6 +194,8 @@ def make_request(path, method, op, path_item):
         content = rb.get("content", {})
         if "application/json" in content:
             ex = content["application/json"].get("example") or example(content["application/json"].get("schema", {}))
+            if path.startswith("/v1/auth/patient") and isinstance(ex, dict) and "password" in ex:
+                ex["password"] = "{{patientPassword}}"
             headers.append({"key": "Content-Type", "value": "application/json"})
             body = {"mode": "raw", "raw": json.dumps(ex, indent=2, ensure_ascii=False), "options": {"raw": {"language": "json"}}}
         elif "multipart/form-data" in content:
@@ -253,7 +255,7 @@ extras = {"name": "Tambahan (di luar spec)", "description": "Rute chi biasa yang
           tests=["const d=(pm.response.json()||{}).data||{}; if(d.access_token){pm.collectionVariables.set('patientToken',d.access_token);pm.collectionVariables.set('patientRefresh',d.refresh_token);}"]),
 ]}
 
-VARS = ["baseUrl", "appVersion", "deviceId", "username", "password", "newPassword", "intakeToken", "patientPhone", "staffToken", "staffRefresh", "patientToken",
+VARS = ["baseUrl", "appVersion", "deviceId", "username", "password", "newPassword", "patientPhone", "patientPassword", "staffToken", "staffRefresh", "patientToken",
         "patientRefresh", "branchId", "etag"]
 id_vars = sorted({v["value"].strip("{}") for f in folders.values() for it in f["item"] for v in it["request"]["url"].get("variable", [])}
                  | {v for v in STR_HINTS.values() if isinstance(v, str) and v.startswith("{{") and v.endswith("Id}}") for v in [v.strip("{}")]}
@@ -265,7 +267,7 @@ collection = {
              "description": (
                  "Dibuat otomatis dari docs/openapi.yaml oleh tools/postman.py.\n\n"
                  "Mulai: 'Sistem & autentikasi' → POST /v1/auth/staff/login (username/password dari variabel) — token staf tersimpan otomatis.\n"
-                 "Pasien: POST /v1/auth/patient/otp lalu /v1/auth/patient/verify (isi kode OTP dari WA) — token pasien tersimpan otomatis.\n"
+                 "Pasien: POST /v1/auth/patient/login (patientPhone + patientPassword). Belum punya akun: POST /v1/auth/patient/otp (purpose=register) lalu /v1/auth/patient/register (kode OTP dari WA + password) — token pasien tersimpan otomatis.\n"
                  "Request POST pembuat data menyimpan id ke variabel (patientId, invoiceId, …). Idempotency-Key diisi {{$guid}} otomatis."),
              "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
     "item": [f for f in folders.values() if f["item"]] + [extras],

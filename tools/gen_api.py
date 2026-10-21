@@ -86,8 +86,15 @@ SC['Me'] = O({'id': uuid, 'name': s(), 'username': s(), 'photo_url': N(s()), 'ro
 SC['FirstLogin'] = O({'new_password': s(minLength=8), 'notification_permission': b()}, ['new_password'])
 SC['ChangePassword'] = O({'old_password': s(), 'new_password': s(minLength=8)}, ['old_password', 'new_password'])
 SC['DeviceRegistration'] = O({'push_token': s(), 'platform': e('android', 'ios')}, ['push_token', 'platform'])
-SC['OtpRequest'] = O({'phone': s('08… atau +62…'), 'purpose': e('patient_login', 'change_phone', 'delete_account')}, ['phone', 'purpose'])
-SC['OtpVerify'] = O({'phone': s(), 'code': s(pattern='^[0-9]{6}$'), 'device_id': s(), 'platform': e('android', 'ios')}, ['phone', 'code', 'device_id'])
+SC['OtpRequest'] = O({'phone': s('08… atau +62…'), 'purpose': e('register', 'reset_password', 'change_phone', 'delete_account')}, ['phone', 'purpose'])
+SC['OtpCheck'] = O({'phone': s(), 'purpose': e('register', 'reset_password'), 'code': s(pattern='^[0-9]{6}$')}, ['phone', 'purpose', 'code'])
+SC['OtpCheckResult'] = O({'verification_token': s('Bukti nomor terverifikasi, berlaku 15 menit'), 'expires_at': dt}, ['verification_token', 'expires_at'])
+SC['PatientRegister'] = O({'phone': s(), 'verification_token': s('Dari POST /v1/auth/patient/otp/verify (purpose=register)'),
+                           'password': s(minLength=8), 'device_id': s(), 'platform': e('android', 'ios')},
+                          ['phone', 'verification_token', 'password', 'device_id'])
+SC['PatientLogin'] = O({'phone': s(), 'password': s(), 'device_id': s(), 'platform': e('android', 'ios')}, ['phone', 'password', 'device_id'])
+SC['PatientPasswordReset'] = O({'phone': s(), 'verification_token': s('Dari POST /v1/auth/patient/otp/verify (purpose=reset_password)'),
+                                'password': s(minLength=8)}, ['phone', 'verification_token', 'password'])
 SC['PatientAuthResult'] = O({'tokens': R('TokenPair'), 'link_status': e('linked', 'needs_confirmation', 'multiple_matches', 'not_found'),
                              'candidates': arr(O({'candidate_id': s('Token sementara'), 'masked_name': s(example='Ri** Se*******')}))}, ['tokens', 'link_status'])
 SC['PatientLink'] = O({'candidate_id': N(s()), 'birth_date': date}, ['birth_date'])
@@ -135,18 +142,6 @@ SC['PatientOverview'] = O({'patient': R('Patient'), 'injuries': arr(R('Injury'))
                            'flags': arr(e('pain_reported_by_patient', 'package_low', 'inactive_30d', 'unpaid_over_7d'))}, ['patient'])
 SC['LegacyRecord'] = O({'id': i(), 'record_date': N(date), 'complaint': N(s()), 'cause': N(s()), 'injury_duration': N(s()), 'analysis': N(s()),
                         'treatment': N(s()), 'area': N(s()), 'calming_area': N(s()), 'conclusion': N(s()), 'therapist_name': N(s()), 'xray_url': N(s())})
-SC['IntakeSubmissionInput'] = O({'branch_token': s('Token dari QR cabang'), 'name': s(), 'birth_date': date, 'birth_place': N(s()),
-                                 'gender': e('male', 'female'), 'phone': s(), 'address': N(s()), 'occupation': N(s()), 'hobby': N(s()),
-                                 'height_cm': N(i()), 'weight_kg': N(num()), 'complaint': s(), 'cause': N(s()),
-                                 'injury_duration_value': N(i()), 'injury_duration_unit': N(e('day', 'week', 'month', 'year')),
-                                 'xray_upload_ids': arr(uuid, 'Maks 3, dari POST /v1/public/intake/uploads'), 'consent': R('ConsentInput')},
-                                ['branch_token', 'name', 'birth_date', 'gender', 'phone', 'complaint', 'consent'])
-SC['IntakeReceipt'] = O({'queue_number': s(example='A-07'), 'submitted_at': dt}, ['queue_number'])
-SC['IntakeSubmission'] = O({'id': uuid, 'queue_number': s(), 'status': e('new', 'processed', 'merged', 'rejected'), 'submitted_at': dt,
-                            'payload': R('IntakeSubmissionInput'), 'duplicates': arr(R('DuplicateCandidate')), 'patient_id': N(uuid),
-                            'overdue': b('Belum diproses > 24 jam')}, ['id', 'queue_number', 'status'])
-SC['IntakeProcess'] = O({'action': e('create_patient', 'link_existing', 'reject'), 'patient': N(R('PatientInput')),
-                         'existing_patient_id': N(uuid), 'reason': N(s()), 'then': N(e('schedule', 'mark_arrived_walk_in'))}, ['action'])
 SC['Slot'] = O({'start': dt, 'end': dt, 'therapist_ids': arr(uuid), 'room_id': N(uuid), 'available': b()}, ['start', 'end', 'available'])
 SC['Session'] = O({'id': uuid, 'branch_id': uuid, 'patient': R('PatientListItem'), 'service': O({'id': uuid, 'name': s(), 'duration_min': i()}),
                    'therapist': N(O({'id': uuid, 'name': s()})), 'room': N(R('Room')), 'location_type': e('clinic', 'home_visit'),
@@ -371,7 +366,10 @@ ep('POST', '/v1/auth/staff/first-login', T, 'Ganti password sementara (langkah 1
 ep('POST', '/v1/auth/staff/password', T, 'Ubah password; sesi di perangkat lain dicabut', 'staf', 'UM-12', 0, 'ChangePassword')
 ep('POST', '/v1/auth/staff/forgot', T, 'Minta reset ke admin → approval password_reset; respons selalu sama', 'publik', 'UM-06', 0, {'username': s(), 'note': N(s())}, auth=False, status=202)
 ep('POST', '/v1/auth/patient/otp', T, 'Kirim OTP WhatsApp (ulang ≥60 dtk, maks 5×/jam)', 'publik', 'PS-02, PS-20', 3, 'OtpRequest', auth=False, status=202, errors=['rate_limited'])
-ep('POST', '/v1/auth/patient/verify', T, 'Verifikasi OTP → token + status penautan data', 'publik', 'PS-02', 3, 'OtpVerify', 'PatientAuthResult', auth=False)
+ep('POST', '/v1/auth/patient/otp/verify', T, 'Cek kode OTP (daftar / lupa password) → token verifikasi; kode hangus setelah benar', 'publik', 'PS-02', 3, 'OtpCheck', 'OtpCheckResult', auth=False, errors=['rate_limited'])
+ep('POST', '/v1/auth/patient/register', T, 'Daftar akun pasien: token verifikasi (purpose=register) + buat password → token + status penautan data', 'publik', 'PS-02', 3, 'PatientRegister', 'PatientAuthResult', auth=False, status=201, errors=['conflict'])
+ep('POST', '/v1/auth/patient/login', T, 'Login pasien (nomor HP + password); kunci 5 menit setelah 5× gagal', 'publik', 'PS-02', 3, 'PatientLogin', 'PatientAuthResult', auth=False, errors=['auth_invalid', 'account_locked'])
+ep('POST', '/v1/auth/patient/password/reset', T, 'Lupa password: token verifikasi (purpose=reset_password) + password baru; sesi lain dicabut', 'publik', 'PS-02', 3, 'PatientPasswordReset', auth=False)
 ep('POST', '/v1/patient/link', T, 'Tautkan akun ke data pasien lama (konfirmasi tanggal lahir, maks 3×)', 'pasien', 'PS-03', 3, 'PatientLink', 'Patient')
 ep('POST', '/v1/patient/register', T, 'Daftar pasien baru dari app', 'pasien', 'PS-03', 3, 'PatientInput', 'Patient', status=201)
 ep('GET', '/v1/me', T, 'Profil staf, peran & cabang, izin efektif', 'staf', 'UM-08, UM-11', 0, res='Me')
@@ -403,13 +401,6 @@ ep('POST', '/v1/patients/{id}/merge', T, 'Gabungkan pasien ganda ke {id}', 'owne
 ep('GET', '/v1/patients/{id}/packages', T, 'Paket milik pasien', 'kasir, owner, terapis◐', 'KS-05, KS-10', 2, res='[PackageOwnership]')
 ep('GET', '/v1/patients/{id}/points', T, 'Saldo & riwayat poin', 'kasir, owner', 'KS-05, KS-10', 3, res='PointsSummary')
 
-T = 'Intake QR (WB-01)'
-ep('GET', '/v1/public/intake/{branch_token}', T, 'Info cabang untuk form intake', 'publik', 'WB-01', 1, res={'branch_name': s(), 'policy_version': s(), 'policy_url': s()}, auth=False)
-ep('POST', '/v1/public/intake/uploads', T, 'Signed URL unggah foto rontgen (maks 3)', 'publik', 'WB-01', 1, {'branch_token': s(), 'mime': s(), 'size_bytes': i()}, 'UploadTicket', auth=False, status=201)
-ep('POST', '/v1/public/intake', T, 'Kirim form intake → nomor antrian', 'publik', 'WB-01, WB-01b', 1, 'IntakeSubmissionInput', 'IntakeReceipt', auth=False, status=201, errors=['rate_limited'])
-ep('GET', '/v1/intake', T, 'Daftar intake masuk (polling 10 dtk / push)', 'kasir, owner', 'KS-02', 1, res='[IntakeSubmission]', params=['status'])
-ep('POST', '/v1/intake/{id}/process', T, 'Buat pasien / tautkan ke pasien lama / tolak', 'kasir, owner', 'KS-02, ST-08', 1, 'IntakeProcess', {'patient': R('Patient'), 'session': N(R('Session'))}, errors=['duplicate_patient'])
-ep('POST', '/v1/branches/{id}/intake-token/rotate', T, 'Ganti QR intake cabang', 'owner', 'KS-02', 1, res={'intake_url': s(), 'token': s()})
 
 T = 'Jadwal & sesi'
 ep('GET', '/v1/sessions', T, 'Daftar sesi per tanggal/terapis/status', 'terapis◐, kasir, owner', 'TR-01, KS-01, OW-02', 1, res='[Session]',
@@ -437,7 +428,7 @@ ep('POST', '/v1/bookings/{id}/reject', T, 'Tolak (alasan wajib; DP dikembalikan 
 ep('POST', '/v1/public/bookings', T, 'Booking dari website (WB-03)', 'publik', 'WB-03', 2, 'PublicBookingCreate', 'Booking', auth=False, status=201, errors=['rate_limited'])
 
 T = 'Rekam sesi'
-ep('GET', '/v1/sessions/{id}/record', T, 'Rekam sesi (prefill dari sesi lalu & intake bila belum ada)', 'terapis, owner👁, kasir👁ringkasan', 'TR-04, TR-08', 1, res='SessionRecord')
+ep('GET', '/v1/sessions/{id}/record', T, 'Rekam sesi (prefill dari sesi lalu bila belum ada)', 'terapis, owner👁, kasir👁ringkasan', 'TR-04, TR-08', 1, res='SessionRecord')
 ep('PUT', '/v1/sessions/{id}/record', T, 'Simpan rekam sesi (upsert, If-Match: version; boleh dari antrean offline)', 'terapis', 'TR-04', 1, 'SessionRecordInput', 'SessionRecord',
    errors=['edit_conflict', 'validation'], idem=True, note='Edit oleh pembuat ≤24 jam; setelahnya 403 → pakai addendum. 409 edit_conflict mengembalikan versi server (EditConflict).')
 ep('POST', '/v1/sessions/{id}/record/send-summary', T, 'Kirim ringkasan ke pasien (tanpa analisa)', 'terapis', 'TR-04', 1, status=202, errors=['wa_send_failed'])
@@ -567,7 +558,7 @@ ep('POST', '/v1/patient/account/deletion', T, 'Minta hapus akun (OTP)', 'pasien'
 T = 'Webhook & realtime'
 ep('POST', '/v1/webhooks/payments/tripay', T, 'Callback Tripay (verifikasi X-Callback-Signature HMAC-SHA256; idempoten per reference)', 'gateway', '—', 2, free, 'WebhookAck', auth=False)
 ep('POST', '/v1/webhooks/whatsapp', T, 'Status kirim pesan WhatsApp', 'gateway', '—', 2, free, 'WebhookAck', auth=False)
-ep('GET', '/v1/events', T, 'Server-Sent Events: payment.updated, intake.new, session.updated (opsional; fallback polling)', 'staf, pasien', 'KS-02, KS-10, TR-01', 2,
+ep('GET', '/v1/events', T, 'Server-Sent Events: payment.updated, session.updated (opsional; fallback polling)', 'staf, pasien', 'KS-02, KS-10, TR-01', 2,
    res=None, sse=True)
 
 # ---------------------------------------------------------------- build OpenAPI
@@ -651,7 +642,7 @@ for d in EP:
 doc = {
     'openapi': '3.0.3',
     'info': {'title': 'One Lotus API', 'version': '1.0.0-draft',
-             'description': 'Kontrak FE ↔ BE untuk aplikasi staf (Flutter), aplikasi pasien, dan web intake. Backend Go, database Supabase (Postgres). '
+             'description': 'Kontrak FE ↔ BE untuk aplikasi staf (Flutter), dan aplikasi pasien. Backend Go, database Supabase (Postgres). '
                             'Lihat docs/backend-spec.md untuk konvensi (amplop respons, error, idempotensi, sinkron offline, state machine).'},
     'servers': [{'url': 'https://api.onelotus.id', 'description': 'Produksi (contoh)'}, {'url': 'https://staging-api.onelotus.id', 'description': 'Staging (contoh)'}],
     'security': [{'bearer': []}],

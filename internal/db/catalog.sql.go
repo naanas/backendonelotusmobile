@@ -132,35 +132,6 @@ func (q *Queries) CreateTemplate(ctx context.Context, arg CreateTemplateParams) 
 	return i, err
 }
 
-const getBranchByIntakeToken = `-- name: GetBranchByIntakeToken :one
-SELECT id, code, name, address, lat, lng, phone_wa, timezone, opening_hours, checkin_radius_m, transport_rate_per_km, home_visit_max_km, intake_token, is_active, created_at, updated_at, version FROM branches WHERE intake_token = $1 AND is_active
-`
-
-func (q *Queries) GetBranchByIntakeToken(ctx context.Context, intakeToken string) (Branch, error) {
-	row := q.db.QueryRow(ctx, getBranchByIntakeToken, intakeToken)
-	var i Branch
-	err := row.Scan(
-		&i.ID,
-		&i.Code,
-		&i.Name,
-		&i.Address,
-		&i.Lat,
-		&i.Lng,
-		&i.PhoneWa,
-		&i.Timezone,
-		&i.OpeningHours,
-		&i.CheckinRadiusM,
-		&i.TransportRatePerKm,
-		&i.HomeVisitMaxKm,
-		&i.IntakeToken,
-		&i.IsActive,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Version,
-	)
-	return i, err
-}
-
 const getServiceForUpdate = `-- name: GetServiceForUpdate :one
 SELECT id, name, category, duration_min, price, price_per_extra_point, injury_surcharge, member_price, home_visit_allowed, is_active, created_at, updated_at, version FROM services WHERE id = $1 FOR UPDATE
 `
@@ -184,32 +155,6 @@ func (q *Queries) GetServiceForUpdate(ctx context.Context, id uuid.UUID) (Servic
 		&i.Version,
 	)
 	return i, err
-}
-
-const insertPriceHistory = `-- name: InsertPriceHistory :exec
-INSERT INTO service_price_history (service_id, price, price_per_extra_point, injury_surcharge, member_price, changed_by)
-VALUES ($1, $2, $3, $4, $5, $6)
-`
-
-type InsertPriceHistoryParams struct {
-	ServiceID          uuid.UUID
-	Price              int64
-	PricePerExtraPoint int64
-	InjurySurcharge    int64
-	MemberPrice        *int64
-	ChangedBy          *uuid.UUID
-}
-
-func (q *Queries) InsertPriceHistory(ctx context.Context, arg InsertPriceHistoryParams) error {
-	_, err := q.db.Exec(ctx, insertPriceHistory,
-		arg.ServiceID,
-		arg.Price,
-		arg.PricePerExtraPoint,
-		arg.InjurySurcharge,
-		arg.MemberPrice,
-		arg.ChangedBy,
-	)
-	return err
 }
 
 const listAllRooms = `-- name: ListAllRooms :many
@@ -272,7 +217,7 @@ func (q *Queries) ListBodyAreas(ctx context.Context) ([]ListBodyAreasRow, error)
 }
 
 const listBranchesFor = `-- name: ListBranchesFor :many
-SELECT id, code, name, address, lat, lng, phone_wa, timezone, opening_hours, checkin_radius_m, transport_rate_per_km, home_visit_max_km, intake_token, is_active, created_at, updated_at, version FROM branches WHERE id = ANY ($1::uuid[]) ORDER BY name
+SELECT id, code, name, address, lat, lng, phone_wa, timezone, opening_hours, checkin_radius_m, transport_rate_per_km, home_visit_max_km, is_active, created_at, updated_at, version FROM branches WHERE id = ANY ($1::uuid[]) ORDER BY name
 `
 
 func (q *Queries) ListBranchesFor(ctx context.Context, ids []uuid.UUID) ([]Branch, error) {
@@ -297,7 +242,6 @@ func (q *Queries) ListBranchesFor(ctx context.Context, ids []uuid.UUID) ([]Branc
 			&i.CheckinRadiusM,
 			&i.TransportRatePerKm,
 			&i.HomeVisitMaxKm,
-			&i.IntakeToken,
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -410,22 +354,6 @@ func (q *Queries) ListTemplates(ctx context.Context, includeInactive bool) ([]Te
 		return nil, err
 	}
 	return items, nil
-}
-
-const rotateIntakeToken = `-- name: RotateIntakeToken :one
-UPDATE branches SET intake_token = $2 WHERE id = $1 RETURNING intake_token
-`
-
-type RotateIntakeTokenParams struct {
-	ID          uuid.UUID
-	IntakeToken string
-}
-
-func (q *Queries) RotateIntakeToken(ctx context.Context, arg RotateIntakeTokenParams) (string, error) {
-	row := q.db.QueryRow(ctx, rotateIntakeToken, arg.ID, arg.IntakeToken)
-	var intake_token string
-	err := row.Scan(&intake_token)
-	return intake_token, err
 }
 
 const updateService = `-- name: UpdateService :one

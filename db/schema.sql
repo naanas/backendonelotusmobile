@@ -81,7 +81,6 @@ create table public.branches (
   checkin_radius_m       int  not null default 200 check (checkin_radius_m between 50 and 1000),
   transport_rate_per_km  bigint not null default 0 check (transport_rate_per_km >= 0),
   home_visit_max_km      numeric(6,2),
-  intake_token           text not null default encode(gen_random_bytes(12),'hex'),  -- QR WB-01, bisa diganti
   is_active              boolean not null default true,
   created_at             timestamptz not null default now(),
   updated_at             timestamptz not null default now(),
@@ -146,7 +145,7 @@ create index on public.auth_sessions (subject_type, subject_id) where revoked_at
 create table public.otp_codes (
   id           uuid primary key default gen_random_uuid(),
   phone        text not null,
-  purpose      text not null check (purpose in ('patient_login','change_phone','delete_account')),
+  purpose      text not null check (purpose in ('register','reset_password','change_phone','delete_account')),
   code_hash    text not null,
   attempts     int not null default 0,
   expires_at   timestamptz not null,
@@ -209,11 +208,14 @@ create table public.patient_addresses (
   created_at  timestamptz not null default now()
 );
 
-create table public.patient_accounts (                         -- akun Aplikasi Pasien (login OTP)
+create table public.patient_accounts (                         -- akun Aplikasi Pasien (nomor HP + password)
   id                     uuid primary key default gen_random_uuid(),
   phone                  text not null unique check (phone ~ '^\+62[0-9]{8,13}$'),
   patient_id             uuid unique references public.patients(id),
   link_failed_attempts   int not null default 0,
+  password_hash          text,
+  failed_login_count     int not null default 0,
+  locked_until           timestamptz,
   created_at             timestamptz not null default now(),
   last_login_at          timestamptz,
   deleted_at             timestamptz
@@ -247,19 +249,6 @@ create table public.injuries (                                 -- "cedera aktif"
 );
 create index on public.injuries (patient_id) where resolved_on is null;
 
-create table public.intake_submissions (                       -- WB-01 form via QR
-  id             uuid primary key default gen_random_uuid(),
-  branch_id      uuid not null references public.branches(id),
-  queue_number   text not null,                             -- "A-07", reset harian per cabang
-  payload        jsonb not null,                            -- isian mentah (nama, ttl, keluhan, dll.)
-  status         public.intake_status not null default 'new',
-  patient_id     uuid references public.patients(id),
-  processed_by   uuid references public.staff(id),
-  processed_at   timestamptz,
-  submitted_at   timestamptz not null default now(),
-  ip             inet
-);
-create index on public.intake_submissions (branch_id, status, submitted_at desc);
 
 -- ---------------------------------------------------------------------
 -- KATALOG: layanan, paket, area tubuh, template, latihan
@@ -286,16 +275,6 @@ create table public.service_branches (
   primary key (service_id, branch_id)
 );
 
-create table public.service_price_history (                    -- harga dikunci saat sesi, riwayat disimpan
-  id                     uuid primary key default gen_random_uuid(),
-  service_id             uuid not null references public.services(id),
-  price                  bigint not null,
-  price_per_extra_point  bigint not null,
-  injury_surcharge       bigint not null,
-  member_price           bigint,
-  effective_from         timestamptz not null default now(),
-  changed_by             uuid references public.staff(id)
-);
 
 create table public.packages (
   id             uuid primary key default gen_random_uuid(),
@@ -440,17 +419,6 @@ create index on public.sessions (patient_id, scheduled_start desc);
 create unique index sessions_one_running_per_therapist on public.sessions (therapist_id) where status = 'in_progress';
 alter table public.bookings add constraint bookings_session_fk foreign key (session_id) references public.sessions(id);
 
-create table public.session_status_events (
-  id          bigint generated always as identity primary key,
-  session_id  uuid not null references public.sessions(id),
-  from_status public.session_status,
-  to_status   public.session_status not null,
-  actor_type  public.subject_type not null,
-  actor_id    uuid,
-  reason      text,
-  at          timestamptz not null default now()
-);
-create index on public.session_status_events (session_id, at);
 
 create table public.reschedule_requests (                      -- terapis minta pindah jadwal (TR-01)
   id            uuid primary key default gen_random_uuid(),
@@ -951,16 +919,6 @@ create table public.message_outbox (                           -- WhatsApp/push/
 );
 create index on public.message_outbox (status, send_after) where status in ('queued','failed');
 
-create table public.campaigns (                                -- pengingat massal (OW-20)
-  id               uuid primary key default gen_random_uuid(),
-  segment          jsonb not null,                         -- {"type":"inactive_days","days":30}
-  template_id      uuid not null references public.templates(id),
-  excluded_ids     uuid[] not null default '{}',
-  recipient_count  int not null,
-  created_by       uuid not null references public.staff(id),
-  sent_at          timestamptz,
-  created_at       timestamptz not null default now()
-);
 
 create table public.audit_logs (                               -- append-only
   id           bigint generated always as identity primary key,
@@ -1003,15 +961,6 @@ create table public.exports (
   check (not include_contacts or reason is not null)
 );
 
-create table public.account_deletion_requests (
-  id                  uuid primary key default gen_random_uuid(),
-  patient_account_id  uuid not null references public.patient_accounts(id),
-  status              public.deletion_status not null default 'requested',
-  note                text,
-  requested_at        timestamptz not null default now(),
-  processed_by        uuid references public.staff(id),
-  processed_at        timestamptz
-);
 
 create table public.idempotency_keys (                         -- tulis offline & anti kirim-ganda
   key            text not null,
