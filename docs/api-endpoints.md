@@ -100,9 +100,9 @@ Legenda peran: ◐ = terbatas (data milik sendiri / sesuai §7), 👁 = baca saj
 
 | Metode | Path | Fungsi | Peran | Layar | Fase |
 |---|---|---|---|---|---|
-| `POST` | `/v1/uploads` 🔑 | Minta signed upload URL (Supabase Storage) | staf, pasien | TR-04, KS-10, TR-09 | 1 |
+| `POST` | `/v1/uploads` 🔑 | Minta tiket unggah (isi file di-PUT ke /v1/uploads/{id}/content, dienkripsi server) | staf, pasien | TR-04, KS-10, TR-09 | 1 |
 | `POST` | `/v1/uploads/{id}/complete` | Konfirmasi unggahan selesai | staf, pasien | TR-04 | 1 |
-| `GET` | `/v1/attachments/{id}/url` | Signed download URL (5 menit), dicatat di audit log | sesuai §7 | TR-05, TR-08, KS-15 | 1 |
+| `GET` | `/v1/attachments/{id}/url` | Alamat API isi lampiran (GET /v1/attachments/{id}/content: login + hak akses, didekripsi server, dicatat di audit log) | sesuai §7 | TR-05, TR-08, KS-15 | 1 |
 
 ## Home visit
 

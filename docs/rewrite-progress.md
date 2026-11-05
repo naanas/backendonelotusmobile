@@ -95,3 +95,17 @@ captcha website, penyedia WA & push, retensi data saat hapus akun, batas "paket 
   `model_has_permissions`, `role_has_permissions`, `password_resets`, `failed_jobs`, `migrations`.
 - Migrasi: `011_patient_password.sql` (tambahan, aman untuk backend lama; sudah diterapkan di Supabase) →
   deploy backend baru → `012_cleanup_tables.sql` (penghapusan).
+
+## 23 Okt 2026 — Lampiran terenkripsi
+- Unggah lampiran gagal `storage_unavailable` karena `SUPABASE_SERVICE_ROLE_KEY` kosong (wajib di `.env` & Render).
+- Lampiran (rontgen, foto, bukti transfer) tidak lagi memakai signed URL Supabase. Aplikasi `PUT /v1/uploads/{id}/content`
+  → server mengenkripsi AES-256-GCM (`internal/platform/filecrypt`, kunci `FILE_ENCRYPTION_KEY` base64 32 byte, AAD = id lampiran)
+  → ciphertext `*.enc` di bucket privat. Lihat: `GET /v1/attachments/{id}/content` (login staf + hak akses, rontgen butuh
+  `attachments.xray.read`, diaudit, `Cache-Control: no-store`). `/v1/attachments/{id}/url` & `/v1/payments/{id}/proof`
+  mengembalikan alamat API itu. Isi dicek sesuai mime (HTML/skrip menyamar ditolak).
+- Kunci hilang/berganti = file lama tak bisa dibuka. Simpan kunci di password manager; nilai sama di lokal & Render.
+- Flutter: `ApiClient.getBytes/putBytes`, `LampiranSection` (foto & rontgen) di rekam sesi TR-04, bukti transfer via `Image.memory`.
+- Hapus akun pasien kini melepas `patient_id` & password; daftar ulang nomor yang pernah dihapus mulai dari nol (wajib
+  hubungkan data + tanggal lahir lagi). Sebelumnya akun lama hidup lagi lengkap dengan sambungan data pasien → persetujuan
+  & hubungkan data terlewat, dan nomor yang pindah tangan bisa langsung melihat data medis pemilik lama.
+- Aplikasi: sesudah buat password selalu ke halaman Persetujuan (draf persetujuan lama di HP dibuang).

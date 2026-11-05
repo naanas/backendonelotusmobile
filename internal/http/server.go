@@ -103,6 +103,9 @@ func NewRouter(d *app.Deps, svc Services, bus *events.Bus, waSecret string, moun
 		r.Get("/v1/sessions/{id}/invoice", s.sessionInvoice)
 		// Di luar spec: signed URL foto bukti transfer (KS-15).
 		r.Get("/v1/payments/{id}/proof", s.paymentProof)
+		// Di luar spec: isi lampiran lewat API (dienkripsi/didekripsi server; storage tak pernah dibuka ke klien).
+		r.Put("/v1/uploads/{id}/content", s.uploadContent)
+		r.Get("/v1/attachments/{id}/content", s.attachmentContent)
 	})
 	r.NotFound(func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		apperr.Write(w, r, apperr.NotFound("Alamat API tidak dikenal."))

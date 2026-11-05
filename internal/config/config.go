@@ -28,6 +28,8 @@ type Config struct {
 	// Supabase Storage (§12): URL proyek + service_role key (hanya di server). Kosong = unggah dinonaktifkan.
 	SupabaseURL        string
 	SupabaseServiceKey string
+	// FileEncryptionKey: base64 32 byte untuk enkripsi lampiran (FILE_ENCRYPTION_KEY).
+	FileEncryptionKey string
 
 	// Tripay (§10). Kosong = QRIS/VA/e-wallet/link nonaktif (tunai/transfer tetap jalan).
 	TripayAPIKey, TripayPrivateKey, TripayMerchantCode string
@@ -64,6 +66,7 @@ func Load() (*Config, error) {
 		OTPDevLog:                  env("MOBILE_OTP_DEV_LOG", "false") == "true",
 		SupabaseURL:                strings.TrimRight(env("SUPABASE_URL", "https://nycuvpbvozmihdnjstrl.supabase.co"), "/"),
 		SupabaseServiceKey:         env("SUPABASE_SERVICE_ROLE_KEY", ""),
+		FileEncryptionKey:          env("FILE_ENCRYPTION_KEY", ""),
 		TripayAPIKey:               env("TRIPAY_API_KEY", ""),
 		TripayPrivateKey:           env("TRIPAY_PRIVATE_KEY", ""),
 		TripayMerchantCode:         env("TRIPAY_MERCHANT_CODE", ""),

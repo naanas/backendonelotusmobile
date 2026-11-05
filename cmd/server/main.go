@@ -35,6 +35,7 @@ import (
 	patientappsvc "github.com/onelotuspt/api/internal/patientapp"
 	patientsvc "github.com/onelotuspt/api/internal/patients"
 	"github.com/onelotuspt/api/internal/platform/authn"
+	"github.com/onelotuspt/api/internal/platform/filecrypt"
 	recordsvc "github.com/onelotuspt/api/internal/records"
 	reportsvc "github.com/onelotuspt/api/internal/reports"
 	"github.com/onelotuspt/api/internal/repository"
@@ -185,6 +186,13 @@ func main() {
 	if !store.Enabled() {
 		log.Printf("WARNING: SUPABASE_SERVICE_ROLE_KEY kosong — unggah lampiran, struk PDF & ekspor nonaktif")
 	}
+	fileBox, err := filecrypt.New(cfg.FileEncryptionKey)
+	if err != nil {
+		log.Fatalf("FILE_ENCRYPTION_KEY: %v", err)
+	}
+	if !fileBox.Enabled() {
+		log.Printf("WARNING: FILE_ENCRYPTION_KEY kosong — unggah lampiran (rontgen, foto, bukti transfer) nonaktif")
+	}
 	tripay := gateway.NewTripay(cfg.TripayAPIKey, cfg.TripayPrivateKey, cfg.TripayMerchantCode, cfg.TripayProduction)
 	if !tripay.Enabled() {
 		log.Printf("WARNING: TRIPAY_* kosong — QRIS/VA/e-wallet/link bayar nonaktif")
@@ -214,7 +222,7 @@ func main() {
 		Patients:    patientService,
 		Sessions:    sessionService,
 		Records:     recordsvc.New(deps),
-		Uploads:     uploadsvc.New(deps, store),
+		Uploads:     uploadsvc.New(deps, store, fileBox),
 		Catalog:     catalogsvc.New(deps),
 		Billing:     billingService,
 		Cash:        cashService,

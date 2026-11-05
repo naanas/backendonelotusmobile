@@ -246,9 +246,10 @@ def extra(name, method, path, desc, token="{{staffToken}}", body=None, tests=Non
     return out
 
 extras = {"name": "Tambahan (di luar spec)", "description": "Rute chi biasa yang tidak ada di openapi.yaml — lihat docs/rewrite-progress.md.", "item": [
-    extra("GET token QR intake cabang", "GET", "/v1/branches/{{branchId}}/intake-token", "Token QR intake yang sedang berlaku (KS-02)."),
     extra("GET tagihan untuk sesi", "GET", "/v1/sessions/{{sessionId}}/invoice", "Tagihan (draft dibuat bila belum ada) untuk sesi selesai."),
-    extra("GET foto bukti transfer", "GET", "/v1/payments/{{paymentId}}/proof", "URL bertanda tangan bukti transfer (payments.verify_transfer)."),
+    extra("GET foto bukti transfer", "GET", "/v1/payments/{{paymentId}}/proof", "Alamat API isi bukti transfer (payments.verify_transfer); buka dengan GET isi lampiran."),
+    extra("PUT isi lampiran", "PUT", "/v1/uploads/{{attachmentId}}/content", "Isi file mentah (Body → binary, pilih file; ukuran = size_bytes tiket). Server mengenkripsi AES-256-GCM sebelum menyimpan."),
+    extra("GET isi lampiran", "GET", "/v1/attachments/{{attachmentId}}/content", "Isi file asli (didekripsi server, dicatat di audit log). Rontgen butuh attachments.xray.read."),
     extra("GET realtime (SSE)", "GET", "/v1/events", "Server-Sent Events: perubahan antrian/sesi/pembayaran. Postman menampilkan stream."),
     extra("POST refresh token pasien", "POST", "/v1/auth/refresh", "Refresh untuk token pasien.", token="",
           body={"refresh_token": "{{patientRefresh}}", "device_id": "{{deviceId}}"},

@@ -2569,7 +2569,7 @@ type UploadTicket struct {
 	Headers      *map[string]string  `json:"headers,omitempty"`
 	Method       *UploadTicketMethod `json:"method,omitempty"`
 
-	// UploadUrl Signed upload URL Supabase Storage, berlaku 10 menit
+	// UploadUrl Alamat API untuk PUT isi file (dienkripsi server, AES-256-GCM), berlaku 10 menit
 	UploadUrl string `json:"upload_url"`
 }
 
@@ -3898,7 +3898,7 @@ type ServerInterface interface {
 	// Setujui / tolak
 	// (POST /v1/approvals/{id}/decide)
 	PostApprovalsIdDecide(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostApprovalsIdDecideParams)
-	// Signed download URL (5 menit), dicatat di audit log
+	// Alamat API isi lampiran (GET /v1/attachments/{id}/content: login + hak akses, didekripsi server, dicatat di audit log)
 	// (GET /v1/attachments/{id}/url)
 	GetAttachmentsIdUrl(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetAttachmentsIdUrlParams)
 	// Audit log (baca-saja)
@@ -4375,7 +4375,7 @@ type ServerInterface interface {
 	// Jadwal minggu, blok, cuti
 	// (GET /v1/therapists/{id}/week)
 	GetTherapistsIdWeek(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetTherapistsIdWeekParams)
-	// Minta signed upload URL (Supabase Storage)
+	// Minta tiket unggah (isi file di-PUT ke /v1/uploads/{id}/content, dienkripsi server)
 	// (POST /v1/uploads)
 	PostUploads(w http.ResponseWriter, r *http.Request, params PostUploadsParams)
 	// Konfirmasi unggahan selesai
@@ -4441,7 +4441,7 @@ func (_ Unimplemented) PostApprovalsIdDecide(w http.ResponseWriter, r *http.Requ
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Signed download URL (5 menit), dicatat di audit log
+// Alamat API isi lampiran (GET /v1/attachments/{id}/content: login + hak akses, didekripsi server, dicatat di audit log)
 // (GET /v1/attachments/{id}/url)
 func (_ Unimplemented) GetAttachmentsIdUrl(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetAttachmentsIdUrlParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -5395,7 +5395,7 @@ func (_ Unimplemented) GetTherapistsIdWeek(w http.ResponseWriter, r *http.Reques
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Minta signed upload URL (Supabase Storage)
+// Minta tiket unggah (isi file di-PUT ke /v1/uploads/{id}/content, dienkripsi server)
 // (POST /v1/uploads)
 func (_ Unimplemented) PostUploads(w http.ResponseWriter, r *http.Request, params PostUploadsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -22403,7 +22403,7 @@ type StrictServerInterface interface {
 	// Setujui / tolak
 	// (POST /v1/approvals/{id}/decide)
 	PostApprovalsIdDecide(ctx context.Context, request PostApprovalsIdDecideRequestObject) (PostApprovalsIdDecideResponseObject, error)
-	// Signed download URL (5 menit), dicatat di audit log
+	// Alamat API isi lampiran (GET /v1/attachments/{id}/content: login + hak akses, didekripsi server, dicatat di audit log)
 	// (GET /v1/attachments/{id}/url)
 	GetAttachmentsIdUrl(ctx context.Context, request GetAttachmentsIdUrlRequestObject) (GetAttachmentsIdUrlResponseObject, error)
 	// Audit log (baca-saja)
@@ -22880,7 +22880,7 @@ type StrictServerInterface interface {
 	// Jadwal minggu, blok, cuti
 	// (GET /v1/therapists/{id}/week)
 	GetTherapistsIdWeek(ctx context.Context, request GetTherapistsIdWeekRequestObject) (GetTherapistsIdWeekResponseObject, error)
-	// Minta signed upload URL (Supabase Storage)
+	// Minta tiket unggah (isi file di-PUT ke /v1/uploads/{id}/content, dienkripsi server)
 	// (POST /v1/uploads)
 	PostUploads(ctx context.Context, request PostUploadsRequestObject) (PostUploadsResponseObject, error)
 	// Konfirmasi unggahan selesai

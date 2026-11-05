@@ -22,7 +22,7 @@ type Client struct {
 }
 
 func New(baseURL, serviceKey string) *Client {
-	return &Client{base: strings.TrimRight(baseURL, "/") + "/storage/v1", key: serviceKey, http: &http.Client{Timeout: 15 * time.Second}}
+	return &Client{base: strings.TrimRight(baseURL, "/") + "/storage/v1", key: serviceKey, http: &http.Client{Timeout: 60 * time.Second}}
 }
 
 var ErrDisabled = apperr.New(http.StatusServiceUnavailable, "storage_unavailable", "Penyimpanan file belum dikonfigurasi.")
@@ -135,4 +135,27 @@ func (c *Client) Upload(ctx context.Context, bucket, object, contentType string,
 		return fmt.Errorf("storage upload %s/%s: %d %s", bucket, object, res.StatusCode, b)
 	}
 	return nil
+}
+
+// Download: isi objek (dibaca server; lampiran terenkripsi didekripsi sebelum dikirim ke aplikasi).
+func (c *Client) Download(ctx context.Context, bucket, object string, max int64) ([]byte, error) {
+	if !c.Enabled() {
+		return nil, ErrDisabled
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/object/"+bucket+"/"+escape(object), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.key)
+	req.Header.Set("apikey", c.key)
+	res, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 300 {
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 2048))
+		return nil, fmt.Errorf("storage download %s/%s: %d %s", bucket, object, res.StatusCode, b)
+	}
+	return io.ReadAll(io.LimitReader(res.Body, max))
 }

@@ -182,7 +182,9 @@ func (q *Queries) CreateOtp(ctx context.Context, arg CreateOtpParams) error {
 const createPatientAccountWithPassword = `-- name: CreatePatientAccountWithPassword :one
 INSERT INTO patient_accounts (phone, password_hash, last_login_at) VALUES ($1, $2, now())
 ON CONFLICT (phone) DO UPDATE SET password_hash = EXCLUDED.password_hash, last_login_at = now(), deleted_at = NULL,
-  failed_login_count = 0, locked_until = NULL
+  failed_login_count = 0, locked_until = NULL,
+  -- Akun yang pernah dihapus mulai dari nol: tidak mewarisi sambungan data pasien lama (nomor bisa pindah tangan).
+  patient_id = CASE WHEN patient_accounts.deleted_at IS NULL THEN patient_accounts.patient_id END
 RETURNING id, phone, patient_id, link_failed_attempts, password_hash, failed_login_count, locked_until, created_at, last_login_at, deleted_at
 `
 
@@ -287,9 +289,10 @@ func (q *Queries) CreateProgram(ctx context.Context, arg CreateProgramParams) (E
 }
 
 const deletePatientAccount = `-- name: DeletePatientAccount :exec
-UPDATE patient_accounts SET deleted_at = now() WHERE id = $1
+UPDATE patient_accounts SET deleted_at = now(), patient_id = NULL, password_hash = NULL WHERE id = $1
 `
 
+// Akun dihapus: lepas sambungan ke data pasien (data medis tetap di patients; daftar ulang wajib hubungkan data lagi).
 func (q *Queries) DeletePatientAccount(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deletePatientAccount, id)
 	return err

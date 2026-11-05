@@ -199,7 +199,7 @@ SC['Attachment'] = O({'id': uuid, 'kind': e('xray', 'photo', 'voice', 'document'
 SC['UploadRequest'] = O({'id': N(uuid), 'owner_type': e('session', 'patient', 'payment', 'home_visit', 'exercise', 'refund'), 'owner_id': uuid,
                          'kind': e('xray', 'photo', 'voice', 'document', 'video', 'transfer_proof'), 'mime': s(), 'size_bytes': i(),
                          'duration_sec': N(i()), 'file_name': N(s())}, ['owner_type', 'owner_id', 'kind', 'mime', 'size_bytes'])
-SC['UploadTicket'] = O({'attachment_id': uuid, 'upload_url': s('Signed upload URL Supabase Storage, berlaku 10 menit'), 'method': e('PUT'),
+SC['UploadTicket'] = O({'attachment_id': uuid, 'upload_url': s('Alamat API untuk PUT isi file (dienkripsi server, AES-256-GCM), berlaku 10 menit'), 'method': e('PUT'),
                         'headers': O({}, extra={'type': 'string'}), 'expires_at': dt}, ['attachment_id', 'upload_url'])
 SC['SignedUrl'] = O({'url': s(), 'expires_at': dt}, ['url'])
 SC['HomeVisit'] = O({'session': R('Session'), 'medical_alert': N(s()), 'contact_phone_masked': s(), 'call_via': s('Nomor klinik/relay'),
@@ -438,9 +438,9 @@ ep('DELETE', '/v1/sessions/{id}/record', T, 'Hapus catatan (soft delete; pembuat
 ep('GET', '/v1/body-areas', T, 'Daftar kode area tubuh', 'staf, pasien', 'TR-04', 1, res='[BodyArea]')
 
 T = 'Lampiran'
-ep('POST', '/v1/uploads', T, 'Minta signed upload URL (Supabase Storage)', 'staf, pasien', 'TR-04, KS-10, TR-09', 1, 'UploadRequest', 'UploadTicket', status=201, errors=['validation'], idem=True)
+ep('POST', '/v1/uploads', T, 'Minta tiket unggah (isi file di-PUT ke /v1/uploads/{id}/content, dienkripsi server)', 'staf, pasien', 'TR-04, KS-10, TR-09', 1, 'UploadRequest', 'UploadTicket', status=201, errors=['validation'], idem=True)
 ep('POST', '/v1/uploads/{id}/complete', T, 'Konfirmasi unggahan selesai', 'staf, pasien', 'TR-04', 1, res='Attachment', errors=['upload_failed'])
-ep('GET', '/v1/attachments/{id}/url', T, 'Signed download URL (5 menit), dicatat di audit log', 'sesuai §7', 'TR-05, TR-08, KS-15', 1, res='SignedUrl')
+ep('GET', '/v1/attachments/{id}/url', T, 'Alamat API isi lampiran (GET /v1/attachments/{id}/content: login + hak akses, didekripsi server, dicatat di audit log)', 'sesuai §7', 'TR-05, TR-08, KS-15', 1, res='SignedUrl')
 
 T = 'Home visit'
 ep('GET', '/v1/sessions/{id}/home-visit', T, 'Detail home visit', 'terapis◐, kasir, owner', 'TR-09', 1, res='HomeVisit')

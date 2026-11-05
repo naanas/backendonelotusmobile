@@ -38,7 +38,8 @@ SELECT id, name, birth_date FROM patients WHERE phone = $1 AND merged_into_id IS
 SELECT EXISTS (SELECT 1 FROM patient_accounts WHERE patient_id = $1 AND deleted_at IS NULL)::bool;
 
 -- name: DeletePatientAccount :exec
-UPDATE patient_accounts SET deleted_at = now() WHERE id = $1;
+-- Akun dihapus: lepas sambungan ke data pasien (data medis tetap di patients; daftar ulang wajib hubungkan data lagi).
+UPDATE patient_accounts SET deleted_at = now(), patient_id = NULL, password_hash = NULL WHERE id = $1;
 
 -- name: UpdatePatientProfile :one
 UPDATE patients SET name = $2, birth_place = $3, address = $4, height_cm = $5, weight_kg = $6, occupation = $7, hobby = $8,
@@ -162,7 +163,9 @@ WHERE id = $1;
 -- name: CreatePatientAccountWithPassword :one
 INSERT INTO patient_accounts (phone, password_hash, last_login_at) VALUES ($1, $2, now())
 ON CONFLICT (phone) DO UPDATE SET password_hash = EXCLUDED.password_hash, last_login_at = now(), deleted_at = NULL,
-  failed_login_count = 0, locked_until = NULL
+  failed_login_count = 0, locked_until = NULL,
+  -- Akun yang pernah dihapus mulai dari nol: tidak mewarisi sambungan data pasien lama (nomor bisa pindah tangan).
+  patient_id = CASE WHEN patient_accounts.deleted_at IS NULL THEN patient_accounts.patient_id END
 RETURNING *;
 
 -- name: PatientLoginFailure :one

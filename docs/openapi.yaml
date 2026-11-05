@@ -3087,7 +3087,7 @@ paths:
     post:
       tags:
       - Lampiran
-      summary: Minta signed upload URL (Supabase Storage)
+      summary: Minta tiket unggah (isi file di-PUT ke /v1/uploads/{id}/content, dienkripsi server)
       operationId: postUploads
       description: '**Peran:** staf, pasien · **Layar:** TR-04, KS-10, TR-09 · **Fase:** 1'
       x-roles: staf, pasien
@@ -3190,7 +3190,7 @@ paths:
     get:
       tags:
       - Lampiran
-      summary: Signed download URL (5 menit), dicatat di audit log
+      summary: 'Alamat API isi lampiran (GET /v1/attachments/{id}/content: login + hak akses, didekripsi server, dicatat di audit log)'
       operationId: getAttachmentsIdUrl
       description: '**Peran:** sesuai §7 · **Layar:** TR-05, TR-08, KS-15 · **Fase:** 1'
       x-roles: sesuai §7
@@ -10658,7 +10658,7 @@ components:
           format: uuid
         upload_url:
           type: string
-          description: Signed upload URL Supabase Storage, berlaku 10 menit
+          description: Alamat API untuk PUT isi file (dienkripsi server, AES-256-GCM), berlaku 10 menit
         method:
           type: string
           enum:
