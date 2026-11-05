@@ -34,7 +34,6 @@ func New(d *app.Deps, st *staff.Service) *Service {
 	}}
 }
 
-// Handle mendaftarkan efek keputusan untuk satu jenis approval.
 func (s *Service) Handle(t db.ApprovalType, h Handler) { s.handlers[t] = h }
 
 type ListInput struct {
