@@ -31,7 +31,8 @@ type Config struct {
 	// FileEncryptionKey: base64 32 byte untuk enkripsi lampiran (FILE_ENCRYPTION_KEY).
 	FileEncryptionKey string
 
-	// Tripay (§10). Kosong = QRIS/VA/e-wallet/link nonaktif (tunai/transfer tetap jalan).
+	// Dupay Orchestrator / Tripay (§10). Dupay diprioritaskan bila DUPAY_API_KEY & DUPAY_SECRET_KEY terisi.
+	DupayBaseURL, DupayAPIKey, DupaySecretKey          string
 	TripayAPIKey, TripayPrivateKey, TripayMerchantCode string
 	TripayProduction                                   bool
 	TripayCustomerEmail                                string
@@ -67,6 +68,9 @@ func Load() (*Config, error) {
 		SupabaseURL:                strings.TrimRight(env("SUPABASE_URL", "https://nycuvpbvozmihdnjstrl.supabase.co"), "/"),
 		SupabaseServiceKey:         env("SUPABASE_SERVICE_ROLE_KEY", ""),
 		FileEncryptionKey:          env("FILE_ENCRYPTION_KEY", ""),
+		DupayBaseURL:               env("DUPAY_BASE_URL", "http://localhost:8080"),
+		DupayAPIKey:                env("DUPAY_API_KEY", ""),
+		DupaySecretKey:             env("DUPAY_SECRET_KEY", ""),
 		TripayAPIKey:               env("TRIPAY_API_KEY", ""),
 		TripayPrivateKey:           env("TRIPAY_PRIVATE_KEY", ""),
 		TripayMerchantCode:         env("TRIPAY_MERCHANT_CODE", ""),

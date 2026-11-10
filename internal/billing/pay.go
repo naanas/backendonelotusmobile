@@ -644,21 +644,40 @@ func (s *Service) queueLink(ctx context.Context, q *db.Queries, patientID, invoi
 
 // ---- webhook & job ----
 
-// HandleTripay: callback Tripay (§10). Tanda tangan diverifikasi dari raw body, status diambil ulang dari API.
+// HandleTripay: callback Dupay / Tripay (§10). Tanda tangan diverifikasi dari raw body, status diambil ulang dari API.
 func (s *Service) HandleTripay(ctx context.Context, body []byte, signature, event string) error {
 	if !s.gw.VerifyCallback(body, signature) {
 		return apperr.New(401, "auth_invalid", "Tanda tangan callback tidak valid.")
 	}
-	if event != "payment_status" {
+	if event != "" && event != "payment_status" && event != "dupay" {
 		return nil
 	}
 	var cb struct {
 		Reference string `json:"reference"`
+		ID        string `json:"id"`
+		OrderID   string `json:"order_id"`
 	}
-	if err := json.Unmarshal(body, &cb); err != nil || cb.Reference == "" {
-		return apperr.Field("reference", "Callback tanpa reference.")
+	if err := json.Unmarshal(body, &cb); err != nil {
+		return apperr.Field("reference", "Format callback tidak valid.")
 	}
-	return s.syncGateway(ctx, cb.Reference)
+	ref := cb.Reference
+	if ref == "" {
+		ref = cb.ID
+	}
+	if ref == "" && cb.OrderID != "" {
+		// Dupay mengirim order_id di payload webhook; cari gateway_ref pembayaran yang sesuai.
+		_ = s.d.Pool.QueryRow(ctx,
+			`SELECT gateway_ref FROM payments WHERE gateway_ref = $1 OR gateway_payload->>'order_id' = $1 ORDER BY created_at DESC LIMIT 1`,
+			cb.OrderID,
+		).Scan(&ref)
+		if ref == "" {
+			ref = cb.OrderID
+		}
+	}
+	if ref == "" {
+		return apperr.Field("reference", "Callback tanpa reference/order_id.")
+	}
+	return s.syncGateway(ctx, ref)
 }
 
 func (s *Service) syncGateway(ctx context.Context, reference string) error {

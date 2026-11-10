@@ -564,11 +564,32 @@ func keepWebhookBody(next nethttp.Handler) nethttp.Handler {
 
 func (s *Server) PostWebhooksPaymentsTripay(ctx context.Context, _ api.PostWebhooksPaymentsTripayRequestObject) (api.PostWebhooksPaymentsTripayResponseObject, error) {
 	raw, _ := ctx.Value(rawReqKey{}).(rawReq)
-	if err := s.svc.Billing.HandleTripay(ctx, raw.body, raw.headers.Get("X-Callback-Signature"), raw.headers.Get("X-Callback-Event")); err != nil {
+	sig := raw.headers.Get("X-Dupay-Signature")
+	event := "dupay"
+	if sig == "" {
+		sig = raw.headers.Get("X-Callback-Signature")
+		event = raw.headers.Get("X-Callback-Event")
+	}
+	if err := s.svc.Billing.HandleTripay(ctx, raw.body, sig, event); err != nil {
 		return nil, err
 	}
-	// Tripay mengharapkan {"success": true}; data.ok untuk konsistensi kontrak.
+	// Dupay & Tripay mengharapkan {"success": true}; data.ok untuk konsistensi kontrak.
 	return tripayAck{}, nil
+}
+
+// webhookDupay: endpoint alias POST /v1/webhooks/payments/dupay untuk callback dari Dupay.
+func (s *Server) webhookDupay(w nethttp.ResponseWriter, r *nethttp.Request) {
+	raw, _ := r.Context().Value(rawReqKey{}).(rawReq)
+	sig := raw.headers.Get("X-Dupay-Signature")
+	if sig == "" {
+		sig = raw.headers.Get("X-Callback-Signature")
+	}
+	if err := s.svc.Billing.HandleTripay(r.Context(), raw.body, sig, "dupay"); err != nil {
+		apperr.Write(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte(`{"success":true,"data":{"ok":true}}`))
 }
 
 type tripayAck struct{}

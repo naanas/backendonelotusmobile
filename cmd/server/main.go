@@ -197,11 +197,21 @@ func main() {
 	if !fileBox.Enabled() {
 		log.Printf("WARNING: FILE_ENCRYPTION_KEY kosong — unggah lampiran (rontgen, foto, bukti transfer) nonaktif")
 	}
-	tripay := gateway.NewTripay(cfg.TripayAPIKey, cfg.TripayPrivateKey, cfg.TripayMerchantCode, cfg.TripayProduction)
-	if !tripay.Enabled() {
-		log.Printf("WARNING: TRIPAY_* kosong — QRIS/VA/e-wallet/link bayar nonaktif")
+	var pgGateway gateway.PaymentGateway
+	dupayGw := gateway.NewDupay(cfg.DupayBaseURL, cfg.DupayAPIKey, cfg.DupaySecretKey)
+	if dupayGw.Enabled() {
+		pgGateway = dupayGw
+		log.Printf("Payment Gateway aktif: Dupay (%s)", cfg.DupayBaseURL)
+	} else {
+		tripay := gateway.NewTripay(cfg.TripayAPIKey, cfg.TripayPrivateKey, cfg.TripayMerchantCode, cfg.TripayProduction)
+		if !tripay.Enabled() {
+			log.Printf("WARNING: DUPAY_* & TRIPAY_* kosong — QRIS/VA/e-wallet/link bayar nonaktif")
+		} else {
+			log.Printf("Payment Gateway aktif: Tripay Direct")
+		}
+		pgGateway = tripay
 	}
-	billingService := billingsvc.New(deps, tripay, store, bus)
+	billingService := billingsvc.New(deps, pgGateway, store, bus)
 	if cfg.TripayCustomerEmail != "" {
 		billingService.CustomerEmail = cfg.TripayCustomerEmail
 	}
@@ -210,7 +220,7 @@ func main() {
 	approvalService := approvalsvc.New(deps, staffService)
 	approvalService.Handle(db.ApprovalTypeManualDiscount, billingService.DecideDiscount)
 	approvalService.Handle(db.ApprovalTypeRefund, billingService.DecideRefund)
-	reportService := reportsvc.New(deps, store, tripay)
+	reportService := reportsvc.New(deps, store, pgGateway)
 	settingsService := settingssvc.New(deps)
 	bookingService := bookingsvc.New(deps, sessionService, bus)
 	cashService := cashsvc.New(deps)
