@@ -49,8 +49,26 @@ func (d *Dupay) sign(data string) string {
 type dupayEnvelope struct {
 	Status  string          `json:"status"`
 	Message string          `json:"message"`
-	Error   string          `json:"error"`
+	Error   json.RawMessage `json:"error"`
 	Data    json.RawMessage `json:"data"`
+}
+
+func (e dupayEnvelope) errText() string {
+	if len(e.Error) > 0 && string(e.Error) != "null" {
+		var s string
+		if err := json.Unmarshal(e.Error, &s); err == nil && s != "" {
+			return s
+		}
+		var obj struct {
+			Message string `json:"message"`
+			Code    string `json:"code"`
+		}
+		if err := json.Unmarshal(e.Error, &obj); err == nil && obj.Message != "" {
+			return obj.Message
+		}
+		return string(e.Error)
+	}
+	return e.Message
 }
 
 type dupayTrx struct {
@@ -114,10 +132,7 @@ func (d *Dupay) do(ctx context.Context, method, path string, body any, idempoten
 	}
 
 	if res.StatusCode >= 400 {
-		msg := env.Error
-		if msg == "" {
-			msg = env.Message
-		}
+		msg := env.errText()
 		if msg == "" {
 			msg = fmt.Sprintf("HTTP %d", res.StatusCode)
 		}
