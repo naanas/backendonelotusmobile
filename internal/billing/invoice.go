@@ -921,3 +921,52 @@ func (s *Service) PurchasePackage(ctx context.Context, packageID uuid.UUID) (*De
 	})
 	return out, err
 }
+
+// CreateForSession: menerbitkan tagihan sesi langsung saat pasien booking di klinik agar pasien bisa langsung bayar via PG (Tripay).
+func (s *Service) CreateForSession(ctx context.Context, sessionID uuid.UUID) (*Detail, error) {
+	var out *Detail
+	err := s.d.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error {
+		if existing, err := q.GetInvoiceBySession(ctx, &sessionID); err == nil {
+			out, err = s.detail(ctx, q, existing)
+			return err
+		}
+		v, err := q.GetSessionView(ctx, sessionID)
+		if err != nil {
+			return err
+		}
+		sv, err := q.GetService(ctx, v.Session.ServiceID)
+		if err != nil {
+			return err
+		}
+		inv, err := q.CreateInvoice(ctx, db.CreateInvoiceParams{
+			ID:        uuid.New(),
+			BranchID:  v.Session.BranchID,
+			PatientID: v.Session.PatientID,
+			SessionID: &sessionID,
+			Kind:      db.InvoiceKindSession,
+		})
+		if err != nil {
+			return err
+		}
+		if err := q.AddInvoiceItem(ctx, db.AddInvoiceItemParams{
+			InvoiceID:   inv.ID,
+			Kind:        db.ItemKindService,
+			ServiceID:   &sv.ID,
+			Description: sv.Name,
+			Qty:         1,
+			UnitPrice:   sv.Price,
+			Amount:      sv.Price,
+		}); err != nil {
+			return err
+		}
+		if inv, err = s.recalc(ctx, q, inv, nil); err != nil {
+			return err
+		}
+		if inv, err = s.issue(ctx, q, inv); err != nil {
+			return err
+		}
+		out, err = s.detail(ctx, q, inv)
+		return err
+	})
+	return out, err
+}

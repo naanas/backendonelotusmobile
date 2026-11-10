@@ -136,7 +136,17 @@ func (s *Service) Pay(ctx context.Context, invoiceID uuid.UUID, in PayInput) (*P
 		if pending, err := q.PendingPaymentExists(ctx, inv.ID); err != nil {
 			return err
 		} else if pending {
-			return apperr.Conflict("payment_double_guard", "Masih ada pembayaran yang menunggu. Tunggu atau batalkan dulu.")
+			if p.IsPatient() && gatewayMethods[in.Method] {
+				if prevs, err := q.ListInvoicePayments(ctx, inv.ID); err == nil {
+					for _, prev := range prevs {
+						if prev.Status == db.PaymentStatusPending {
+							_, _ = q.SetPaymentStatus(ctx, db.SetPaymentStatusParams{ID: prev.ID, Status: db.PaymentStatusCancelled})
+						}
+					}
+				}
+			} else {
+				return apperr.Conflict("payment_double_guard", "Masih ada pembayaran yang menunggu. Tunggu atau batalkan dulu.")
+			}
 		}
 		today := day(s.d.Now())
 		if p.IsStaff() && !p.HasRole(principal.Owner) {

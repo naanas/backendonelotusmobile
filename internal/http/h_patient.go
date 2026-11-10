@@ -422,13 +422,20 @@ func (s *Server) PostPatientBookings(ctx context.Context, req api.PostPatientBoo
 		if err != nil {
 			return result{}, err
 		}
+		var dpInv *api.Invoice
+		if bk.SessionID != nil {
+			if invDetail, err := s.svc.Billing.CreateForSession(ctx, *bk.SessionID); err == nil && invDetail != nil {
+				inv := s.invoiceOut(ctx, invDetail)
+				dpInv = &inv
+			}
+		}
 		list, err := s.svc.PatientApp.Bookings(ctx, "upcoming")
 		if err != nil {
 			return result{}, err
 		}
 		for _, x := range list {
 			if x.ID == bk.ID {
-				return result{Booking: s.bookingOut(ctx, x)}, nil
+				return result{Booking: s.bookingOut(ctx, x), DpInvoice: dpInv}, nil
 			}
 		}
 		return result{}, apperr.NotFound("Booking tidak ditemukan.")
