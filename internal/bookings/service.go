@@ -286,7 +286,9 @@ type CreateInput struct {
 	PreferredStaffID *uuid.UUID
 }
 
-// Create: booking baru (website tanpa akun, atau pasien). Notifikasi booking.new ke kasir cabang.
+// Create: booking baru (website tanpa akun, atau pasien).
+// Untuk booking di klinik (location_type == "clinic") oleh pasien terdaftar, slot langsung dikunci & dikonfirmasi otomatis menjadi sesi `scheduled`.
+// Untuk Home Visit atau tamu website tanpa akun, status tetap `pending` menunggu konfirmasi kasir.
 func (s *Service) Create(ctx context.Context, in CreateInput) (db.Booking, error) {
 	var out db.Booking
 	f := map[string]string{}
@@ -314,6 +316,34 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (db.Booking, error
 		MaxActive int `json:"max_active_per_patient"`
 	}
 	_, _ = s.d.ConfigValue(ctx, "booking_rules", &rules)
+
+	autoConfirm := in.LocationType == "clinic" && in.PatientID != nil
+	var sessView *sessions.View
+	if autoConfirm {
+		if rules.MaxActive > 0 {
+			if n, err := s.d.Q.ActiveBookingsOfPatient(ctx, in.PatientID); err != nil {
+				return out, err
+			} else if n >= int32(rules.MaxActive) {
+				return out, apperr.Conflict("conflict", "Masih ada jadwal aktif yang melebihi batas.")
+			}
+		}
+		var err error
+		sessView, err = s.sessions.Create(ctx, sessions.CreateInput{
+			BranchID:     &in.BranchID,
+			AutoConfirm:  true,
+			PatientID:    *in.PatientID,
+			ServiceID:    in.ServiceID,
+			TherapistID:  in.PreferredStaffID,
+			AnyTherapist: in.PreferredStaffID == nil,
+			LocationType: "clinic",
+			Start:        in.Start,
+			Note:         in.Note,
+		})
+		if err != nil {
+			return out, err
+		}
+	}
+
 	err := s.d.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error {
 		br, err := q.GetBranch(ctx, in.BranchID)
 		if app.IsNoRows(err) || (err == nil && !br.IsActive) {
@@ -342,7 +372,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (db.Booking, error
 			}
 			guest, _ = json.Marshal(map[string]string{"name": in.GuestName, "phone": in.GuestPhone})
 		}
-		if pid != nil && rules.MaxActive > 0 {
+		if !autoConfirm && pid != nil && rules.MaxActive > 0 {
 			n, err := q.ActiveBookingsOfPatient(ctx, pid)
 			if err != nil {
 				return err
@@ -360,6 +390,17 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (db.Booking, error
 			RequestedStart: in.Start, Note: in.Note}); err != nil {
 			return err
 		}
+		if sessView != nil {
+			if err := q.SetSessionBooking(ctx, db.SetSessionBookingParams{ID: sessView.Session.ID, BookingID: &out.ID}); err != nil {
+				return err
+			}
+			if out, err = q.SetBookingStatus(ctx, db.SetBookingStatusParams{ID: out.ID, Status: db.BookingStatusAccepted, SessionID: &sessView.Session.ID}); err != nil {
+				return err
+			}
+			if err := s.message(ctx, q, out, "booking_accepted", map[string]any{"jam": in.Start.In(sessions.Jakarta).Format("02/01 15:04")}); err != nil {
+				return err
+			}
+		}
 		cashiers, err := q.StaffIDsWithRole(ctx, db.StaffIDsWithRoleParams{Role: db.StaffRoleCashier, BranchID: &br.ID})
 		if err != nil {
 			return err
@@ -370,7 +411,11 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (db.Booking, error
 				name = pt.Name
 			}
 		}
-		if err := notify.Staff(ctx, q, cashiers, notify.Message{Type: "booking.new", Title: "Booking baru",
+		title := "Booking baru"
+		if sessView != nil {
+			title = "Jadwal klinik baru"
+		}
+		if err := notify.Staff(ctx, q, cashiers, notify.Message{Type: "booking.new", Title: title,
 			Body:     name + " · " + svc.Name + " · " + in.Start.In(sessions.Jakarta).Format("02/01 15:04"),
 			DeepLink: "onelotus://bookings/" + out.ID.String(), Data: map[string]any{"booking_id": out.ID}}); err != nil {
 			return err
