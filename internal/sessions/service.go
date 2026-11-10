@@ -208,6 +208,8 @@ func (s *Service) view(ctx context.Context, q *db.Queries, id uuid.UUID) (*View,
 
 type CreateInput struct {
 	ID           *uuid.UUID
+	BranchID     *uuid.UUID
+	AutoConfirm  bool
 	PatientID    uuid.UUID
 	ServiceID    uuid.UUID
 	TherapistID  *uuid.UUID
@@ -282,8 +284,12 @@ func lockKey(therapist *uuid.UUID, branch uuid.UUID, start time.Time) string {
 
 func (s *Service) Create(ctx context.Context, in CreateInput) (*View, error) {
 	p := principal.From(ctx)
-	if !p.Can(principal.SessionsWrite) {
+	if !p.Can(principal.SessionsWrite) && !in.AutoConfirm {
 		return nil, apperr.Forbidden("")
+	}
+	branchID := p.BranchID
+	if in.BranchID != nil {
+		branchID = *in.BranchID
 	}
 	if in.LocationType == "" {
 		in.LocationType = "clinic"
@@ -316,12 +322,12 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*View, error) {
 		if err != nil {
 			return err
 		}
-		if ok, err := q.ServiceInBranch(ctx, db.ServiceInBranchParams{ServiceID: svc.ID, BranchID: p.BranchID}); err != nil {
+		if ok, err := q.ServiceInBranch(ctx, db.ServiceInBranchParams{ServiceID: svc.ID, BranchID: branchID}); err != nil {
 			return err
 		} else if !ok {
 			return apperr.Field("service_id", "Layanan tidak tersedia di cabang ini.")
 		}
-		branch, err := q.GetBranch(ctx, p.BranchID)
+		branch, err := q.GetBranch(ctx, branchID)
 		if err != nil {
 			return err
 		}
@@ -352,20 +358,43 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*View, error) {
 		}
 		therapist := in.TherapistID
 		if therapist != nil {
-			if ok, err := q.IsBranchTherapist(ctx, db.IsBranchTherapistParams{ID: *therapist, BranchID: p.BranchID}); err != nil {
+			if ok, err := q.IsBranchTherapist(ctx, db.IsBranchTherapistParams{ID: *therapist, BranchID: branchID}); err != nil {
 				return err
 			} else if !ok {
 				return apperr.Field("therapist_id", "Terapis tidak terdaftar di cabang ini.")
 			}
 		}
-		if err := q.LockTherapistDay(ctx, lockKey(therapist, p.BranchID, start)); err != nil {
+		if err := q.LockTherapistDay(ctx, lockKey(therapist, branchID, start)); err != nil {
 			return err
 		}
-		check := slotCheck{branch: branch, start: start, end: end, therapistID: therapist, roomID: in.RoomID,
+		roomID := in.RoomID
+		if in.LocationType == "clinic" && roomID == nil {
+			rooms, err := q.ListRooms(ctx, branchID)
+			if err != nil {
+				return err
+			}
+			if len(rooms) > 0 {
+				for _, rm := range rooms {
+					load, err := q.RoomLoad(ctx, db.RoomLoadParams{RoomID: rm.ID, StartsAt: start, EndsAt: end})
+					if err != nil {
+						return err
+					}
+					if load < rm.Capacity {
+						rid := rm.ID
+						roomID = &rid
+						break
+					}
+				}
+				if roomID == nil {
+					return ErrSlot("Ruang penuh di jam ini.")
+				}
+			}
+		}
+		check := slotCheck{branch: branch, start: start, end: end, therapistID: therapist, roomID: roomID,
 			skipOpening: in.WalkIn || in.LocationType == "home_visit"}
 		if in.AnyTherapist {
 			// Terapis pertama yang kosong di jam ini.
-			list, err := q.BranchTherapists(ctx, p.BranchID)
+			list, err := q.BranchTherapists(ctx, branchID)
 			if err != nil {
 				return err
 			}
@@ -402,10 +431,14 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*View, error) {
 		if in.ID != nil {
 			id = *in.ID
 		}
-		sess, err := q.CreateSession(ctx, db.CreateSessionParams{ID: id, BranchID: p.BranchID, PatientID: pt.ID,
-			ServiceID: svc.ID, TherapistID: therapist, RoomID: in.RoomID, LocationType: db.LocationType(in.LocationType),
+		var createdBy *uuid.UUID
+		if p.IsStaff() {
+			createdBy = &p.ID
+		}
+		sess, err := q.CreateSession(ctx, db.CreateSessionParams{ID: id, BranchID: branchID, PatientID: pt.ID,
+			ServiceID: svc.ID, TherapistID: therapist, RoomID: roomID, LocationType: db.LocationType(in.LocationType),
 			Address: address, ScheduledStart: start, ScheduledEnd: end, Status: status, IsWalkIn: in.WalkIn,
-			ArrivedAt: arrived, PriceSnapshot: snapshot, CreatedBy: &p.ID, StatusReason: nil})
+			ArrivedAt: arrived, PriceSnapshot: snapshot, CreatedBy: createdBy, StatusReason: nil})
 		if err != nil {
 			if isUnique(err) {
 				return apperr.Conflict("conflict", "Sesi dengan id ini sudah ada.")
@@ -424,7 +457,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*View, error) {
 			return err
 		}
 		if err := app.Audit(ctx, q, app.AuditEntry{Action: "create", ObjectType: "session", ObjectID: id.String(),
-			PatientID: &pt.ID, BranchID: &p.BranchID, Meta: map[string]any{"walk_in": in.WalkIn, "note": deref(in.Note)}}); err != nil {
+			PatientID: &pt.ID, BranchID: &branchID, Meta: map[string]any{"walk_in": in.WalkIn, "note": deref(in.Note)}}); err != nil {
 			return err
 		}
 		if therapist != nil {

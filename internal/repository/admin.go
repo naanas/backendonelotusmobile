@@ -293,9 +293,5 @@ func (r *Repository) UpdateSettings(ctx context.Context, settings map[string]str
 }
 
 func (r *Repository) Warmup(ctx context.Context) error {
-	if err := r.pool.Ping(ctx); err != nil {
-		return err
-	}
-	_, err := r.pool.Exec(ctx, fmt.Sprintf(`SELECT 1 FROM %s LIMIT 1`, r.tbl("services")))
-	return err
+	return r.pool.Ping(ctx)
 }

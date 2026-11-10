@@ -1,0 +1,11 @@
+.git
+.env
+.env.*
+bin
+.import_tmp
+postman
+docs
+onelotusbackendnewspecs
+.claude
+*.log
+.DS_Store

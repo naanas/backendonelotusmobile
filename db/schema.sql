@@ -1,501 +1,643 @@
--- Dibuat dari supabase/migrations/007_spec_schema.sql untuk sqlc (jangan diedit manual).
+-- ============================================================================
+-- ONE LOTUS MOBILE — ALL-IN-ONE DATABASE SCHEMA & SEED
+-- ============================================================================
+-- Arsitektur Schema:
+--   1. Schema `public` (20 Tabel Inti) : Tampil di Supabase Table Editor.
+--      Berisi tabel utama operasional aplikasi (Cabang, Auth, Pasien, Layanan,
+--      Booking, Sesi, Rekam Medis, Tagihan & Pembayaran).
+--   2. Schema `sys` (Tabel Pendukung)  : Disembunyikan dari tampilan `public`
+--      agar Supabase Table Editor tetap bersih & rapi, namun otomatis terbaca
+--      oleh backend Go melalui `search_path = public, sys`.
+--   3. Semua relasi memiliki `ON DELETE CASCADE` / `ON DELETE SET NULL` agar
+--      penghapusan data saat testing (misal hapus pasien/booking) bisa langsung
+--      1 klik tanpa terhalang error Foreign Key.
+-- ============================================================================
 
+-- ----------------------------------------------------------------------------
+-- 0. RESET TOTAL (HAPUS TABEL LAMA & SAMPAH)
+-- ----------------------------------------------------------------------------
+DROP SCHEMA IF EXISTS sys CASCADE;
+CREATE SCHEMA sys;
 
--- ---------------------------------------------------------------------
--- ENUM
--- ---------------------------------------------------------------------
-create type public.staff_role        as enum ('owner','admin','therapist','cashier');
-create type public.record_status     as enum ('active','inactive');
-create type public.gender            as enum ('male','female');
-create type public.location_type     as enum ('clinic','home_visit');
-create type public.session_status    as enum ('pending_confirmation','scheduled','arrived','in_progress','completed','cancelled','no_show');
-create type public.booking_status    as enum ('pending','accepted','proposed','rejected','expired','cancelled');
-create type public.booking_source    as enum ('patient_app','website','staff');
-create type public.injury_cause      as enum ('sport','fall','work','accident','other');
-create type public.duration_unit     as enum ('day','week','month','year');
-create type public.body_mode         as enum ('treated','calming');
-create type public.body_side         as enum ('l','r','c');
-create type public.attachment_kind   as enum ('xray','photo','voice','document','video','transfer_proof');
-create type public.attachment_owner  as enum ('session','patient','intake','payment','home_visit','exercise','refund');
-create type public.upload_status     as enum ('pending','uploaded','failed');
-create type public.invoice_kind      as enum ('session','package','booking_dp','manual');
-create type public.invoice_status    as enum ('draft','unpaid','awaiting_payment','partially_paid','paid','cancelled','partially_refunded','refunded');
-create type public.item_kind         as enum ('service','extra_point','injury_surcharge','transport','package','adjustment');
-create type public.payment_method    as enum ('cash','qris','va','transfer_manual','package','points','payment_link','ewallet');
-create type public.payment_status    as enum ('pending','succeeded','failed','expired','awaiting_verification','rejected','cancelled');
-create type public.payment_gateway   as enum ('tripay');
-create type public.collect_location  as enum ('clinic','home_visit','online');
-create type public.refund_status     as enum ('requested','approved','rejected','processed');
-create type public.refund_kind       as enum ('full','partial');
-create type public.ownership_status  as enum ('pending_payment','active','exhausted','expired','refunded');
-create type public.points_reason     as enum ('earn','redeem','redeem_reversal','refund_reversal','expire','referral','adjust');
-create type public.discount_type     as enum ('percent','amount');
-create type public.commission_scope  as enum ('service','home_visit','extra_point');
-create type public.commission_status as enum ('estimated','approved','paid');
-create type public.handover_status   as enum ('carried','handed_over','received','received_with_diff');
-create type public.approval_type     as enum ('leave','refund','manual_discount','commission','password_reset','cash_difference','exercise_proposal','transfer_verification');
-create type public.approval_status   as enum ('pending','approved','rejected');
-create type public.leave_status      as enum ('pending','approved','rejected','cancelled');
-create type public.template_kind     as enum ('treatment','analysis_quick','conclusion_quick','equipment_checklist','wa_message');
-create type public.channel           as enum ('whatsapp','push','sms','email');
-create type public.outbox_status     as enum ('queued','sending','sent','failed','cancelled');
-create type public.subject_type      as enum ('staff','patient','system','public');
-create type public.intake_status     as enum ('new','processed','merged','rejected');
-create type public.program_status    as enum ('active','ended','cancelled');
-create type public.settle_status     as enum ('matched','mismatch','unsettled','checked');
-create type public.export_status     as enum ('queued','processing','ready','failed');
-create type public.deletion_status   as enum ('requested','processing','done','rejected');
+-- Pastikan koneksi default mencari ke `public`, `sys`, dan `extensions`
+SET search_path TO public, sys, extensions;
 
--- ---------------------------------------------------------------------
--- UTIL: updated_at + version (optimistic concurrency untuk sinkron offline)
--- ---------------------------------------------------------------------
-create or replace function public.touch_row() returns trigger language plpgsql as $$
-begin
-  new.updated_at := now();
-  if tg_op = 'UPDATE' then
-    new.version := old.version + 1;
-  end if;
-  return new;
-end $$;
+-- Hapus view & tabel lama di public (termasuk tabel warisan Laravel & web_*)
+DROP VIEW IF EXISTS public.v_patient_last_visit CASCADE;
+DROP VIEW IF EXISTS public.v_points_balance CASCADE;
 
--- ---------------------------------------------------------------------
--- KONFIGURASI & ORGANISASI
--- ---------------------------------------------------------------------
-create table public.app_config (
-  key         text primary key,               -- mis. 'min_app_version', 'maintenance', 'discount_approval_threshold'
-  value       jsonb not null,
-  updated_at  timestamptz not null default now(),
+DO $$
+DECLARE
+  r RECORD;
+BEGIN
+  FOR r IN (
+    SELECT tablename FROM pg_tables WHERE schemaname = 'public'
+  ) LOOP
+    EXECUTE 'DROP TABLE IF EXISTS public.' || quote_ident(r.tablename) || ' CASCADE';
+  END LOOP;
+END $$;
+
+DROP SEQUENCE IF EXISTS public.patient_number_seq CASCADE;
+
+-- Hapus tipe ENUM lama jika ada
+DO $$
+DECLARE
+  r RECORD;
+BEGIN
+  FOR r IN (
+    SELECT pt.typname FROM pg_type pt
+    JOIN pg_namespace n ON n.oid = pt.typnamespace
+    WHERE n.nspname = 'public' AND pt.typtype = 'e'
+  ) LOOP
+    EXECUTE 'DROP TYPE IF EXISTS public.' || quote_ident(r.typname) || ' CASCADE';
+  END LOOP;
+END $$;
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+CREATE EXTENSION IF NOT EXISTS citext;
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+-- ----------------------------------------------------------------------------
+-- 1. TIPE ENUM & FUNGSI TRIGGER
+-- ----------------------------------------------------------------------------
+CREATE TYPE public.staff_role        AS ENUM ('owner','admin','therapist','cashier');
+CREATE TYPE public.record_status     AS ENUM ('active','inactive');
+CREATE TYPE public.gender            AS ENUM ('male','female');
+CREATE TYPE public.location_type     AS ENUM ('clinic','home_visit');
+CREATE TYPE public.session_status    AS ENUM ('pending_confirmation','scheduled','arrived','in_progress','completed','cancelled','no_show');
+CREATE TYPE public.booking_status    AS ENUM ('pending','accepted','proposed','rejected','expired','cancelled');
+CREATE TYPE public.booking_source    AS ENUM ('patient_app','website','staff');
+CREATE TYPE public.injury_cause      AS ENUM ('sport','fall','work','accident','other');
+CREATE TYPE public.duration_unit     AS ENUM ('day','week','month','year');
+CREATE TYPE public.body_mode         AS ENUM ('treated','calming');
+CREATE TYPE public.body_side         AS ENUM ('l','r','c');
+CREATE TYPE public.attachment_kind   AS ENUM ('xray','photo','voice','document','video','transfer_proof');
+CREATE TYPE public.attachment_owner  AS ENUM ('session','patient','intake','payment','home_visit','exercise','refund');
+CREATE TYPE public.upload_status     AS ENUM ('pending','uploaded','failed');
+CREATE TYPE public.invoice_kind      AS ENUM ('session','package','booking_dp','manual');
+CREATE TYPE public.invoice_status    AS ENUM ('draft','unpaid','awaiting_payment','partially_paid','paid','cancelled','partially_refunded','refunded');
+CREATE TYPE public.item_kind         AS ENUM ('service','extra_point','injury_surcharge','transport','package','adjustment');
+CREATE TYPE public.payment_method    AS ENUM ('cash','qris','va','transfer_manual','package','points','payment_link','ewallet');
+CREATE TYPE public.payment_status    AS ENUM ('pending','succeeded','failed','expired','awaiting_verification','rejected','cancelled');
+CREATE TYPE public.payment_gateway   AS ENUM ('tripay');
+CREATE TYPE public.collect_location  AS ENUM ('clinic','home_visit','online');
+CREATE TYPE public.refund_status     AS ENUM ('requested','approved','rejected','processed');
+CREATE TYPE public.refund_kind       AS ENUM ('full','partial');
+CREATE TYPE public.ownership_status  AS ENUM ('pending_payment','active','exhausted','expired','refunded');
+CREATE TYPE public.points_reason     AS ENUM ('earn','redeem','redeem_reversal','refund_reversal','expire','referral','adjust');
+CREATE TYPE public.discount_type     AS ENUM ('percent','amount');
+CREATE TYPE public.commission_scope  AS ENUM ('service','home_visit','extra_point');
+CREATE TYPE public.commission_status AS ENUM ('estimated','approved','paid');
+CREATE TYPE public.handover_status   AS ENUM ('carried','handed_over','received','received_with_diff');
+CREATE TYPE public.approval_type     AS ENUM ('leave','refund','manual_discount','commission','password_reset','cash_difference','exercise_proposal','transfer_verification');
+CREATE TYPE public.approval_status   AS ENUM ('pending','approved','rejected');
+CREATE TYPE public.leave_status      AS ENUM ('pending','approved','rejected','cancelled');
+CREATE TYPE public.template_kind     AS ENUM ('treatment','analysis_quick','conclusion_quick','equipment_checklist','wa_message');
+CREATE TYPE public.channel           AS ENUM ('whatsapp','push','sms','email');
+CREATE TYPE public.outbox_status     AS ENUM ('queued','sending','sent','failed','cancelled');
+CREATE TYPE public.subject_type      AS ENUM ('staff','patient','system','public');
+CREATE TYPE public.intake_status     AS ENUM ('new','processed','merged','rejected');
+CREATE TYPE public.program_status    AS ENUM ('active','ended','cancelled');
+CREATE TYPE public.settle_status     AS ENUM ('matched','mismatch','unsettled','checked');
+CREATE TYPE public.export_status     AS ENUM ('queued','processing','ready','failed');
+CREATE TYPE public.deletion_status   AS ENUM ('requested','processing','done','rejected');
+
+CREATE OR REPLACE FUNCTION public.touch_row() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.updated_at := now();
+  IF TG_OP = 'UPDATE' THEN
+    NEW.version := OLD.version + 1;
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.touch_updated_at() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.updated_at := now();
+  RETURN NEW;
+END $$;
+
+-- ============================================================================
+-- BAGIAN 1: 20 TABEL INTI DI SCHEMA `public` (TAMPIL DI SUPABASE TABLE EDITOR)
+-- ============================================================================
+
+-- [1/20] app_config: Menyimpan pengaturan global aplikasi (versi minimum app, aturan booking, batas waktu QRIS).
+CREATE TABLE public.app_config (
+  key         text PRIMARY KEY,
+  value       jsonb NOT NULL,
+  updated_at  timestamptz NOT NULL DEFAULT now(),
   updated_by  uuid
 );
 
-create table public.branches (
-  id                     uuid primary key default gen_random_uuid(),
-  code                   text not null unique check (code ~ '^[A-Z]{2,5}$'),   -- 'PST' → nomor struk STR-PST-02841
-  name                   text not null,
-  address                text not null,
-  lat                    double precision not null,
-  lng                    double precision not null,
+-- [2/20] branches: Data cabang klinik One Lotus (alamat, titik GPS, jam operasional harian, tarif transport home visit).
+CREATE TABLE public.branches (
+  id                     uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  code                   text NOT NULL UNIQUE CHECK (code ~ '^[A-Z]{2,5}$'),
+  name                   text NOT NULL,
+  address                text NOT NULL,
+  lat                    double precision NOT NULL,
+  lng                    double precision NOT NULL,
   phone_wa               text,
-  timezone               text not null default 'Asia/Jakarta',
-  opening_hours          jsonb not null default '{}'::jsonb,                 -- {"mon":[["08:00","20:00"]],...}
-  checkin_radius_m       int  not null default 200 check (checkin_radius_m between 50 and 1000),
-  transport_rate_per_km  bigint not null default 0 check (transport_rate_per_km >= 0),
+  timezone               text NOT NULL DEFAULT 'Asia/Jakarta',
+  opening_hours          jsonb NOT NULL DEFAULT '{}'::jsonb,
+  checkin_radius_m       int  NOT NULL DEFAULT 200 CHECK (checkin_radius_m BETWEEN 50 AND 1000),
+  transport_rate_per_km  bigint NOT NULL DEFAULT 0 CHECK (transport_rate_per_km >= 0),
   home_visit_max_km      numeric(6,2),
-  is_active              boolean not null default true,
-  created_at             timestamptz not null default now(),
-  updated_at             timestamptz not null default now(),
-  version                int not null default 1
+  is_active              boolean NOT NULL DEFAULT true,
+  created_at             timestamptz NOT NULL DEFAULT now(),
+  updated_at             timestamptz NOT NULL DEFAULT now(),
+  version                int NOT NULL DEFAULT 1
 );
 
-create table public.rooms (
-  id          uuid primary key default gen_random_uuid(),
-  branch_id   uuid not null references public.branches(id),
-  name        text not null,
-  capacity    int not null default 1 check (capacity >= 1),
-  is_active   boolean not null default true,
-  unique (branch_id, name)
+-- [3/20] rooms: Daftar ruangan terapi di tiap cabang beserta kapasitas bed/pasien per ruangan.
+CREATE TABLE public.rooms (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  branch_id   uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  name        text NOT NULL,
+  capacity    int NOT NULL DEFAULT 1 CHECK (capacity >= 1),
+  is_active   boolean NOT NULL DEFAULT true,
+  UNIQUE (branch_id, name)
 );
 
--- ---------------------------------------------------------------------
--- STAF & AUTENTIKASI
--- ---------------------------------------------------------------------
-create table public.staff (
-  id                    uuid primary key default gen_random_uuid(),
-  legacy_user_id        bigint unique,                         -- users.id sistem Laravel lama
-  name                  text not null check (length(name) between 2 and 100),
-  username              citext not null unique check (username ~ '^[a-z0-9.]{4,30}$'),
-  password_hash         text not null,                         -- argon2id
-  must_change_password  boolean not null default true,
+-- [4/20] staff: Data akun staf klinik (Terapis, Kasir/Front Desk, Owner).
+CREATE TABLE public.staff (
+  id                    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  legacy_user_id        bigint UNIQUE,
+  name                  text NOT NULL CHECK (length(name) BETWEEN 2 AND 100),
+  username              citext NOT NULL UNIQUE CHECK (username ~ '^[a-z0-9.]{4,30}$'),
+  password_hash         text NOT NULL,
+  must_change_password  boolean NOT NULL DEFAULT true,
   phone                 text,
   photo_path            text,
-  status                public.record_status not null default 'active',
-  failed_login_count    int not null default 0,
+  status                public.record_status NOT NULL DEFAULT 'active',
+  failed_login_count    int NOT NULL DEFAULT 0,
   locked_until          timestamptz,
   password_changed_at   timestamptz,
   last_login_at         timestamptz,
-  created_at            timestamptz not null default now(),
-  updated_at            timestamptz not null default now(),
-  version               int not null default 1
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  updated_at            timestamptz NOT NULL DEFAULT now(),
+  version               int NOT NULL DEFAULT 1
 );
 
-create table public.staff_roles (
-  staff_id   uuid not null references public.staff(id) on delete cascade,
-  branch_id  uuid not null references public.branches(id),
-  role       public.staff_role not null,
-  primary key (staff_id, branch_id, role)
+-- [5/20] staff_roles: Pemetaan peran/jabatan staf (owner/cashier/therapist) pada cabang tertentu.
+CREATE TABLE public.staff_roles (
+  staff_id   uuid NOT NULL REFERENCES public.staff(id) ON DELETE CASCADE,
+  branch_id  uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  role       public.staff_role NOT NULL,
+  PRIMARY KEY (staff_id, branch_id, role)
 );
 
-create table public.auth_sessions (                                   -- refresh token per perangkat
-  id                  uuid primary key default gen_random_uuid(),
-  subject_type        public.subject_type not null check (subject_type in ('staff','patient')),
-  subject_id          uuid not null,
-  refresh_token_hash  text not null unique,
-  device_id           text not null,
-  device_name         text,
-  platform            text check (platform in ('android','ios','web')),
-  app_version         text,
-  push_token          text,
-  created_at          timestamptz not null default now(),
-  last_used_at        timestamptz not null default now(),
-  expires_at          timestamptz not null,
-  revoked_at          timestamptz
+-- [6/20] auth_sessions: Menyimpan sesi login aktif (refresh token & perangkat) milik staf maupun pasien.
+CREATE TABLE public.auth_sessions (
+  id                     uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  subject_type           public.subject_type NOT NULL CHECK (subject_type IN ('staff','patient')),
+  subject_id             uuid NOT NULL,
+  refresh_token_hash     text NOT NULL UNIQUE,
+  previous_refresh_hash  text,
+  device_id              text NOT NULL,
+  device_name            text,
+  platform               text CHECK (platform IN ('android','ios','web')),
+  app_version            text,
+  push_token             text,
+  created_at             timestamptz NOT NULL DEFAULT now(),
+  last_used_at           timestamptz NOT NULL DEFAULT now(),
+  expires_at             timestamptz NOT NULL,
+  revoked_at             timestamptz
 );
-create index on public.auth_sessions (subject_type, subject_id) where revoked_at is null;
+CREATE INDEX ON public.auth_sessions (subject_type, subject_id) WHERE revoked_at IS NULL;
+CREATE INDEX auth_sessions_previous_refresh_hash_idx ON public.auth_sessions (previous_refresh_hash) WHERE previous_refresh_hash IS NOT NULL;
 
-create table public.otp_codes (
-  id           uuid primary key default gen_random_uuid(),
-  phone        text not null,
-  purpose      text not null check (purpose in ('register','reset_password','change_phone','delete_account')),
-  code_hash    text not null,
-  attempts     int not null default 0,
-  expires_at   timestamptz not null,
+-- [7/20] otp_codes: Menyimpan kode OTP 6 digit untuk registrasi, reset password, ubah nomor, atau hapus akun pasien.
+CREATE TABLE public.otp_codes (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  phone        text NOT NULL,
+  purpose      text NOT NULL CHECK (purpose IN ('register','reset_password','change_phone','delete_account')),
+  code_hash    text NOT NULL,
+  attempts     int NOT NULL DEFAULT 0,
+  expires_at   timestamptz NOT NULL,
   consumed_at  timestamptz,
-  created_at   timestamptz not null default now()
+  created_at   timestamptz NOT NULL DEFAULT now()
 );
-create index on public.otp_codes (phone, created_at desc);
+CREATE INDEX ON public.otp_codes (phone, created_at DESC);
 
--- ---------------------------------------------------------------------
--- PASIEN
--- ---------------------------------------------------------------------
-create sequence public.patient_number_seq start 1;
+-- [8/20] patients: Data profil utama pasien (identitas, kontak, TB/BB, pekerjaan, hobi, catatan alergi/medis).
+CREATE SEQUENCE public.patient_number_seq START 1;
 
-create table public.patients (
-  id                 uuid primary key default gen_random_uuid(),
-  number             int not null unique default nextval('public.patient_number_seq'),  -- tampil "#0412"
-  legacy_id          bigint unique,                     -- data_pasiens.id lama
-  name               text not null check (legacy_id is not null or length(name) between 2 and 100),
-  birth_date         date check (birth_date <= current_date and birth_date > current_date - interval '120 years'),
+CREATE TABLE public.patients (
+  id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  number             int NOT NULL UNIQUE DEFAULT nextval('public.patient_number_seq'),
+  legacy_id          bigint UNIQUE,
+  name               text NOT NULL CHECK (legacy_id IS NOT NULL OR length(name) BETWEEN 2 AND 100),
+  birth_date         date CHECK (birth_date <= current_date AND birth_date > current_date - interval '120 years'),
   birth_place        text,
-  gender             public.gender not null,
-  phone              text check (phone ~ '^\+62[0-9]{8,13}$'),       -- dinormalisasi ke +62…
-  phone_last4        text generated always as (right(phone, 4)) stored,
+  gender             public.gender NOT NULL,
+  phone              text CHECK (phone ~ '^\+62[0-9]{8,13}$'),
+  phone_last4        text GENERATED ALWAYS AS (right(phone, 4)) STORED,
   address            text,
   address_lat        double precision,
   address_lng        double precision,
-  emergency_contact  jsonb,                                -- {"name":..,"phone":..,"relation":..}
-  height_cm          smallint check (height_cm between 50 and 250),
-  weight_kg          numeric(5,1) check (weight_kg between 2 and 300),
-  occupation         text,                                 -- "instansi" lama
+  emergency_contact  jsonb,
+  height_cm          smallint CHECK (height_cm BETWEEN 50 AND 250),
+  weight_kg          numeric(5,1) CHECK (weight_kg BETWEEN 2 AND 300),
+  occupation         text,
   hobby              text,
   referral_source    text,
-  referral_code      text unique,
-  home_branch_id     uuid references public.branches(id),
-  medical_alert      text,                                 -- banner peringatan medis (mis. "LBP kronis, hindari tekanan kuat L4–L5")
-  promo_opt_in       boolean not null default false,
-  is_archived        boolean not null default false,
+  referral_code      text UNIQUE,
+  home_branch_id     uuid REFERENCES public.branches(id) ON DELETE SET NULL,
+  medical_alert      text,
+  promo_opt_in       boolean NOT NULL DEFAULT false,
+  is_archived        boolean NOT NULL DEFAULT false,
   archived_at        timestamptz,
-  archived_by        uuid references public.staff(id),
-  merged_into_id     uuid references public.patients(id),
-  created_by         uuid references public.staff(id),
-  created_at         timestamptz not null default now(),
-  updated_at         timestamptz not null default now(),
-  version            int not null default 1,
-  check (legacy_id is not null or birth_date is not null)   -- data lama: tanggal lahir tidak valid → null
+  archived_by        uuid REFERENCES public.staff(id) ON DELETE SET NULL,
+  merged_into_id     uuid REFERENCES public.patients(id) ON DELETE SET NULL,
+  created_by         uuid REFERENCES public.staff(id) ON DELETE SET NULL,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  updated_at         timestamptz NOT NULL DEFAULT now(),
+  version            int NOT NULL DEFAULT 1,
+  CHECK (legacy_id IS NOT NULL OR birth_date IS NOT NULL)
 );
-create index patients_name_trgm_idx on public.patients using gin (name gin_trgm_ops);
-create index on public.patients (phone);
-create index on public.patients (birth_date, lower(name));
+CREATE INDEX patients_name_trgm_idx ON public.patients USING gin (name gin_trgm_ops);
+CREATE INDEX ON public.patients (phone);
+CREATE INDEX ON public.patients (birth_date, lower(name));
 
-create table public.patient_addresses (
-  id          uuid primary key default gen_random_uuid(),
-  patient_id  uuid not null references public.patients(id) on delete cascade,
-  label       text not null default 'Rumah',
-  address     text not null,
-  lat         double precision not null,
-  lng         double precision not null,
-  landmark    text,
-  is_default  boolean not null default false,
-  created_at  timestamptz not null default now()
-);
-
-create table public.patient_accounts (                         -- akun Aplikasi Pasien (nomor HP + password)
-  id                     uuid primary key default gen_random_uuid(),
-  phone                  text not null unique check (phone ~ '^\+62[0-9]{8,13}$'),
-  patient_id             uuid unique references public.patients(id),
-  link_failed_attempts   int not null default 0,
+-- [9/20] patient_accounts: Akun autentikasi aplikasi mobile pasien (nomor HP, password hash, dan tautan ke tabel `patients`).
+CREATE TABLE public.patient_accounts (
+  id                     uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  phone                  text NOT NULL UNIQUE CHECK (phone ~ '^\+62[0-9]{8,13}$'),
+  patient_id             uuid UNIQUE REFERENCES public.patients(id) ON DELETE SET NULL,
+  link_failed_attempts   int NOT NULL DEFAULT 0,
   password_hash          text,
-  failed_login_count     int not null default 0,
+  failed_login_count     int NOT NULL DEFAULT 0,
   locked_until           timestamptz,
-  created_at             timestamptz not null default now(),
+  created_at             timestamptz NOT NULL DEFAULT now(),
   last_login_at          timestamptz,
   deleted_at             timestamptz
 );
 
-create table public.consents (
-  id              uuid primary key default gen_random_uuid(),
-  patient_id      uuid not null references public.patients(id),
-  policy_version  text not null,
-  health_data     boolean not null,
-  reminders       boolean not null,
-  promo           boolean not null default false,
-  source          text not null check (source in ('intake_web','patient_app','staff_form','legacy')),
-  accepted_at     timestamptz not null default now(),
+-- [10/20] patient_addresses: Daftar alamat tersimpan milik pasien ( beserta koordinat GPS) untuk pemesanan Home Visit.
+CREATE TABLE public.patient_addresses (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  patient_id  uuid NOT NULL REFERENCES public.patients(id) ON DELETE CASCADE,
+  label       text NOT NULL DEFAULT 'Rumah',
+  address     text NOT NULL,
+  lat         double precision NOT NULL,
+  lng         double precision NOT NULL,
+  landmark    text,
+  is_default  boolean NOT NULL DEFAULT false,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- [11/20] consents: Riwayat persetujuan kebijakan privasi & pemrosesan data medis pasien (kepatuhan UU PDP).
+CREATE TABLE public.consents (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  patient_id      uuid NOT NULL REFERENCES public.patients(id) ON DELETE CASCADE,
+  policy_version  text NOT NULL,
+  health_data     boolean NOT NULL,
+  reminders       boolean NOT NULL,
+  promo           boolean NOT NULL DEFAULT false,
+  source          text NOT NULL CHECK (source IN ('intake_web','patient_app','staff_form','legacy')),
+  accepted_at     timestamptz NOT NULL DEFAULT now(),
   ip              inet,
   user_agent      text
 );
-create index on public.consents (patient_id, accepted_at desc);
+CREATE INDEX ON public.consents (patient_id, accepted_at DESC);
 
-create table public.injuries (                                 -- "cedera aktif" per pasien
-  id              uuid primary key default gen_random_uuid(),
-  patient_id      uuid not null references public.patients(id),
-  title           text not null,                            -- mis. "Ankle kiri · inversion sprain"
+-- [12/20] services: Master katalog layanan terapi (nama layanan, durasi menit, harga reguler, harga member, izin home visit).
+CREATE TABLE public.services (
+  id                    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name                  text NOT NULL,
+  category              text,
+  duration_min          int NOT NULL CHECK (duration_min > 0 AND duration_min % 15 = 0),
+  price                 bigint NOT NULL CHECK (price >= 0),
+  price_per_extra_point bigint NOT NULL DEFAULT 0 CHECK (price_per_extra_point >= 0),
+  injury_surcharge      bigint NOT NULL DEFAULT 0 CHECK (injury_surcharge >= 0),
+  member_price          bigint CHECK (member_price >= 0),
+  home_visit_allowed    boolean NOT NULL DEFAULT false,
+  is_active             boolean NOT NULL DEFAULT true,
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  updated_at            timestamptz NOT NULL DEFAULT now(),
+  version               int NOT NULL DEFAULT 1
+);
+
+-- [13/20] service_branches: Menentukan layanan mana saja yang tersedia di masing-masing cabang klinik.
+CREATE TABLE public.service_branches (
+  service_id  uuid NOT NULL REFERENCES public.services(id) ON DELETE CASCADE,
+  branch_id   uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  PRIMARY KEY (service_id, branch_id)
+);
+
+-- [14/20] body_areas: Master bagian/anatomi tubuh untuk visualisasi Body Map pada pencatatan rekam medis.
+CREATE TABLE public.body_areas (
+  code        text PRIMARY KEY,
+  name        text NOT NULL,
+  sort_order  int NOT NULL DEFAULT 0,
+  is_active   boolean NOT NULL DEFAULT true
+);
+
+-- [15/20] bookings: Data pengajuan booking dari aplikasi pasien / website beserta keluhan awal & waktu yang diminta.
+CREATE TABLE public.bookings (
+  id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  source              public.booking_source NOT NULL,
+  branch_id           uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  patient_id          uuid REFERENCES public.patients(id) ON DELETE CASCADE,
+  guest               jsonb,
+  service_id          uuid NOT NULL REFERENCES public.services(id) ON DELETE CASCADE,
+  location_type       public.location_type NOT NULL DEFAULT 'clinic',
+  address             jsonb,
+  preferred_staff_id  uuid REFERENCES public.staff(id) ON DELETE SET NULL,
+  requested_start     timestamptz NOT NULL,
+  proposed_start      timestamptz,
+  note                text,
+  status              public.booking_status NOT NULL DEFAULT 'pending',
+  reject_reason       text,
+  dp_invoice_id       uuid,
+  session_id          uuid,
+  responded_by        uuid REFERENCES public.staff(id) ON DELETE SET NULL,
+  responded_at        timestamptz,
+  created_at          timestamptz NOT NULL DEFAULT now(),
+  CHECK (patient_id IS NOT NULL OR guest IS NOT NULL)
+);
+CREATE INDEX ON public.bookings (branch_id, status, requested_start);
+
+-- [16/20] sessions: Jadwal sesi terapi resmi di klinik maupun home visit (terapis, ruangan, jam mulai-selesai, status kehadiran).
+CREATE TABLE public.sessions (
+  id                    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  branch_id             uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  patient_id            uuid NOT NULL REFERENCES public.patients(id) ON DELETE CASCADE,
+  service_id            uuid NOT NULL REFERENCES public.services(id) ON DELETE CASCADE,
+  therapist_id          uuid REFERENCES public.staff(id) ON DELETE SET NULL,
+  room_id               uuid REFERENCES public.rooms(id) ON DELETE SET NULL,
+  location_type         public.location_type NOT NULL DEFAULT 'clinic',
+  address               jsonb,
+  scheduled_start       timestamptz NOT NULL,
+  scheduled_end         timestamptz NOT NULL CHECK (scheduled_end > scheduled_start),
+  status                public.session_status NOT NULL DEFAULT 'scheduled',
+  status_reason         text,
+  is_walk_in            boolean NOT NULL DEFAULT false,
+  booking_id            uuid REFERENCES public.bookings(id) ON DELETE SET NULL,
+  rescheduled_from_id   uuid REFERENCES public.sessions(id) ON DELETE SET NULL,
+  needs_action          boolean NOT NULL DEFAULT false,
+  arrived_at            timestamptz,
+  started_at            timestamptz,
+  ended_at              timestamptz,
+  price_snapshot        jsonb,
+  created_by            uuid REFERENCES public.staff(id) ON DELETE SET NULL,
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  updated_at            timestamptz NOT NULL DEFAULT now(),
+  version               int NOT NULL DEFAULT 1
+);
+CREATE INDEX ON public.sessions (branch_id, scheduled_start);
+CREATE INDEX ON public.sessions (therapist_id, scheduled_start);
+CREATE INDEX ON public.sessions (patient_id, scheduled_start DESC);
+CREATE UNIQUE INDEX sessions_one_running_per_therapist ON public.sessions (therapist_id) WHERE status = 'in_progress';
+ALTER TABLE public.bookings ADD CONSTRAINT bookings_session_fk FOREIGN KEY (session_id) REFERENCES public.sessions(id) ON DELETE SET NULL;
+
+-- [17/20] session_records: Catatan klinis/rekam medis yang diisi terapis saat sesi (keluhan, analisa, kesimpulan, nyeri 0-10).
+CREATE TABLE public.session_records (
+  session_id              uuid PRIMARY KEY REFERENCES public.sessions(id) ON DELETE CASCADE,
+  complaint               text NOT NULL,
+  injury_id               uuid,
+  cause                   public.injury_cause,
+  cause_note              text,
+  injury_duration_value   smallint,
+  injury_duration_unit    public.duration_unit,
+  analysis                text,
+  conclusion              text,
+  pain_before             smallint CHECK (pain_before BETWEEN 0 AND 10),
+  pain_after              smallint CHECK (pain_after BETWEEN 0 AND 10),
+  treatments              text[] NOT NULL DEFAULT '{}',
+  treatment_note          text,
+  extra_points            smallint NOT NULL DEFAULT 0 CHECK (extra_points >= 0),
+  injury_surcharge        boolean NOT NULL DEFAULT false,
+  summary_sent_at         timestamptz,
+  created_by              uuid NOT NULL REFERENCES public.staff(id) ON DELETE CASCADE,
+  created_at              timestamptz NOT NULL DEFAULT now(),
+  updated_at              timestamptz NOT NULL DEFAULT now(),
+  version                 int NOT NULL DEFAULT 1,
+  deleted_at              timestamptz,
+  deleted_by              uuid REFERENCES public.staff(id) ON DELETE SET NULL
+);
+
+-- [18/20] session_body_areas: Daftar titik anatomi tubuh yang diterapi/diberi tindakan pada suatu rekam medis sesi.
+CREATE TABLE public.session_body_areas (
+  session_id  uuid NOT NULL REFERENCES public.session_records(session_id) ON DELETE CASCADE,
+  area_code   text NOT NULL REFERENCES public.body_areas(code) ON DELETE CASCADE,
+  side        public.body_side NOT NULL,
+  mode        public.body_mode NOT NULL,
+  PRIMARY KEY (session_id, area_code, side, mode)
+);
+
+-- [19/20] invoices: Data tagihan pasien untuk sesi terapi / pembelian paket (subtotal, potongan, total, sisa tagihan).
+CREATE TABLE public.invoices (
+  id                       uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  number                   text UNIQUE,
+  branch_id                uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  patient_id               uuid NOT NULL REFERENCES public.patients(id) ON DELETE CASCADE,
+  session_id               uuid UNIQUE REFERENCES public.sessions(id) ON DELETE SET NULL,
+  kind                     public.invoice_kind NOT NULL,
+  status                   public.invoice_status NOT NULL DEFAULT 'draft',
+  subtotal                 bigint NOT NULL DEFAULT 0 CHECK (subtotal >= 0),
+  member_discount          bigint NOT NULL DEFAULT 0 CHECK (member_discount >= 0),
+  voucher_id               uuid,
+  voucher_discount         bigint NOT NULL DEFAULT 0 CHECK (voucher_discount >= 0),
+  manual_discount          bigint NOT NULL DEFAULT 0 CHECK (manual_discount >= 0),
+  manual_discount_reason   text,
+  manual_discount_status   text CHECK (manual_discount_status IN ('none','pending_approval','approved','rejected')) DEFAULT 'none',
+  points_used              int NOT NULL DEFAULT 0 CHECK (points_used >= 0),
+  points_discount          bigint NOT NULL DEFAULT 0 CHECK (points_discount >= 0),
+  total                    bigint NOT NULL DEFAULT 0 CHECK (total >= 0),
+  paid_amount              bigint NOT NULL DEFAULT 0 CHECK (paid_amount >= 0),
+  refunded_amount          bigint NOT NULL DEFAULT 0 CHECK (refunded_amount >= 0),
+  balance                  bigint GENERATED ALWAYS AS (greatest(total - paid_amount, 0)) STORED,
+  issued_at                timestamptz,
+  issued_by                uuid REFERENCES public.staff(id) ON DELETE SET NULL,
+  paid_at                  timestamptz,
+  cancelled_at             timestamptz,
+  cancel_reason            text,
+  business_date            date,
+  created_at               timestamptz NOT NULL DEFAULT now(),
+  updated_at               timestamptz NOT NULL DEFAULT now(),
+  version                  int NOT NULL DEFAULT 1,
+  CHECK (status <> 'cancelled' OR cancel_reason IS NOT NULL)
+);
+CREATE INDEX ON public.invoices (branch_id, status, created_at DESC);
+CREATE INDEX ON public.invoices (patient_id, created_at DESC);
+ALTER TABLE public.bookings ADD CONSTRAINT bookings_dp_invoice_fk FOREIGN KEY (dp_invoice_id) REFERENCES public.invoices(id) ON DELETE SET NULL;
+
+-- [20/20] payments: Transaksi pembayaran tagihan (Tunai, QRIS Tripay, Virtual Account, Transfer Manual).
+CREATE TABLE public.payments (
+  id                    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  invoice_id            uuid NOT NULL REFERENCES public.invoices(id) ON DELETE CASCADE,
+  method                public.payment_method NOT NULL,
+  amount                bigint NOT NULL CHECK (amount > 0),
+  status                public.payment_status NOT NULL DEFAULT 'pending',
+  cash_received         bigint,
+  change_given          bigint,
+  package_ownership_id  uuid,
+  points_used           int,
+  gateway               public.payment_gateway,
+  gateway_ref           text,
+  gateway_payload       jsonb,
+  qr_string             text,
+  va_bank               text,
+  va_number             text,
+  payment_url           text,
+  expires_at            timestamptz,
+  bank_name             text,
+  proof_attachment_id   uuid,
+  verified_by           uuid REFERENCES public.staff(id) ON DELETE SET NULL,
+  verified_at           timestamptz,
+  reject_reason         text,
+  collected_by          uuid REFERENCES public.staff(id) ON DELETE SET NULL,
+  collected_at_location public.collect_location NOT NULL DEFAULT 'clinic',
+  paid_at               timestamptz,
+  offline_created_at    timestamptz,
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  updated_at            timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (gateway, gateway_ref)
+);
+CREATE INDEX ON public.payments (invoice_id);
+CREATE INDEX ON public.payments (status, expires_at) WHERE status IN ('pending','awaiting_verification');
+CREATE UNIQUE INDEX payments_one_pending_gateway ON public.payments (invoice_id) WHERE status = 'pending' AND method IN ('qris','va','payment_link','ewallet');
+
+
+-- ============================================================================
+-- BAGIAN 2: TABEL PENDUKUNG & SISTEM DI SCHEMA `sys`
+-- (Disembunyikan dari tampilan `public` Supabase agar tidak berantakan,
+--  namun menjaga seluruh fitur tambahan & background job backend Go berjalan)
+-- ============================================================================
+
+CREATE TABLE sys.injuries (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  patient_id      uuid NOT NULL REFERENCES public.patients(id) ON DELETE CASCADE,
+  title           text NOT NULL,
   cause           public.injury_cause,
   cause_note      text,
-  duration_value  smallint check (duration_value > 0),
+  duration_value  smallint CHECK (duration_value > 0),
   duration_unit   public.duration_unit,
-  first_seen_on   date not null default current_date,
+  first_seen_on   date NOT NULL DEFAULT current_date,
   resolved_on     date,
-  created_at      timestamptz not null default now()
+  created_at      timestamptz NOT NULL DEFAULT now()
 );
-create index on public.injuries (patient_id) where resolved_on is null;
+ALTER TABLE public.session_records ADD CONSTRAINT session_records_injury_fk FOREIGN KEY (injury_id) REFERENCES sys.injuries(id) ON DELETE SET NULL;
 
-
--- ---------------------------------------------------------------------
--- KATALOG: layanan, paket, area tubuh, template, latihan
--- ---------------------------------------------------------------------
-create table public.services (
-  id                   uuid primary key default gen_random_uuid(),
-  name                 text not null,
-  category             text,
-  duration_min         int not null check (duration_min > 0 and duration_min % 15 = 0),
-  price                bigint not null check (price >= 0),
-  price_per_extra_point bigint not null default 0 check (price_per_extra_point >= 0),
-  injury_surcharge     bigint not null default 0 check (injury_surcharge >= 0),
-  member_price         bigint check (member_price >= 0),
-  home_visit_allowed   boolean not null default false,
-  is_active            boolean not null default true,
-  created_at           timestamptz not null default now(),
-  updated_at           timestamptz not null default now(),
-  version              int not null default 1
+CREATE TABLE sys.packages (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name           text NOT NULL,
+  session_count  int NOT NULL CHECK (session_count >= 1),
+  valid_days     int NOT NULL CHECK (valid_days >= 1),
+  price          bigint NOT NULL CHECK (price >= 0),
+  is_active      boolean NOT NULL DEFAULT true,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  version        int NOT NULL DEFAULT 1
 );
 
-create table public.service_branches (
-  service_id  uuid not null references public.services(id) on delete cascade,
-  branch_id   uuid not null references public.branches(id) on delete cascade,
-  primary key (service_id, branch_id)
+CREATE TABLE sys.package_services (
+  package_id  uuid NOT NULL REFERENCES sys.packages(id) ON DELETE CASCADE,
+  service_id  uuid NOT NULL REFERENCES public.services(id) ON DELETE CASCADE,
+  PRIMARY KEY (package_id, service_id)
 );
 
-
-create table public.packages (
-  id             uuid primary key default gen_random_uuid(),
-  name           text not null,
-  session_count  int not null check (session_count >= 1),
-  valid_days     int not null check (valid_days >= 1),
-  price          bigint not null check (price >= 0),
-  is_active      boolean not null default true,
-  created_at     timestamptz not null default now(),
-  updated_at     timestamptz not null default now(),
-  version        int not null default 1
-);
-create table public.package_services (
-  package_id  uuid not null references public.packages(id) on delete cascade,
-  service_id  uuid not null references public.services(id),
-  primary key (package_id, service_id)
-);
-create table public.package_branches (
-  package_id  uuid not null references public.packages(id) on delete cascade,
-  branch_id   uuid not null references public.branches(id),
-  primary key (package_id, branch_id)
+CREATE TABLE sys.package_branches (
+  package_id  uuid NOT NULL REFERENCES sys.packages(id) ON DELETE CASCADE,
+  branch_id   uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  PRIMARY KEY (package_id, branch_id)
 );
 
-create table public.body_areas (                               -- kode peta tubuh (slug react-native-body-highlighter + sisi)
-  code        text primary key,                             -- 'lower-back', 'deltoids', ...
-  name        text not null,                                -- 'Punggung bawah (lumbal)'
-  sort_order  int not null default 0,
-  is_active   boolean not null default true
+CREATE TABLE sys.templates (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  kind        public.template_kind NOT NULL,
+  service_id  uuid REFERENCES public.services(id) ON DELETE CASCADE,
+  key         text NOT NULL,
+  title       text NOT NULL,
+  content     jsonb NOT NULL,
+  is_active   boolean NOT NULL DEFAULT true,
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (kind, key, service_id)
 );
 
-create table public.templates (
-  id          uuid primary key default gen_random_uuid(),
-  kind        public.template_kind not null,
-  service_id  uuid references public.services(id),
-  key         text not null,                                -- mis. 'reminder_h1', 'treatment.adjustment'
-  title       text not null,
-  content     jsonb not null,                               -- chip/teks/checklist; untuk WA: {"body":"Halo {nama}…","gateway_template":"..."}
-  is_active   boolean not null default true,
-  updated_at  timestamptz not null default now(),
-  unique (kind, key, service_id)
-);
-
-create table public.exercises (
-  id                    uuid primary key default gen_random_uuid(),
-  name                  text not null,
-  body_area_codes       text[] not null default '{}',
-  level                 text check (level in ('easy','medium','hard')),
+CREATE TABLE sys.exercises (
+  id                    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name                  text NOT NULL,
+  body_area_codes       text[] NOT NULL DEFAULT '{}',
+  level                 text CHECK (level IN ('easy','medium','hard')),
   video_path            text,
   video_url             text,
-  steps                 jsonb not null default '[]'::jsonb,
+  steps                 jsonb NOT NULL DEFAULT '[]'::jsonb,
   default_sets          smallint,
   default_reps          smallint,
   default_duration_sec  int,
   warnings              text,
-  status                text not null default 'approved' check (status in ('proposed','approved','rejected','archived')),
-  proposed_by           uuid references public.staff(id),
-  created_at            timestamptz not null default now()
+  status                text NOT NULL DEFAULT 'approved' CHECK (status IN ('proposed','approved','rejected','archived')),
+  proposed_by           uuid REFERENCES public.staff(id) ON DELETE SET NULL,
+  created_at            timestamptz NOT NULL DEFAULT now()
 );
 
--- ---------------------------------------------------------------------
--- JADWAL, BOOKING, SESI
--- ---------------------------------------------------------------------
-create table public.availability_blocks (                      -- jam tidak tersedia terapis (TR-02)
-  id          uuid primary key default gen_random_uuid(),
-  staff_id    uuid not null references public.staff(id),
-  branch_id   uuid not null references public.branches(id),
-  starts_at   timestamptz not null,
-  ends_at     timestamptz not null check (ends_at > starts_at),
-  rrule       text,                                         -- iCal RRULE untuk blok berulang
+CREATE TABLE sys.availability_blocks (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  staff_id    uuid NOT NULL REFERENCES public.staff(id) ON DELETE CASCADE,
+  branch_id   uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  starts_at   timestamptz NOT NULL,
+  ends_at     timestamptz NOT NULL CHECK (ends_at > starts_at),
+  rrule       text,
   reason      text,
-  created_at  timestamptz not null default now()
+  created_at  timestamptz NOT NULL DEFAULT now()
 );
-create index on public.availability_blocks (staff_id, starts_at);
 
-create table public.leave_requests (
-  id           uuid primary key default gen_random_uuid(),
-  staff_id     uuid not null references public.staff(id),
-  starts_at    timestamptz not null,
-  ends_at      timestamptz not null check (ends_at > starts_at),
-  all_day      boolean not null default true,
-  reason_code  text not null,
+CREATE TABLE sys.leave_requests (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  staff_id     uuid NOT NULL REFERENCES public.staff(id) ON DELETE CASCADE,
+  starts_at    timestamptz NOT NULL,
+  ends_at      timestamptz NOT NULL CHECK (ends_at > starts_at),
+  all_day      boolean NOT NULL DEFAULT true,
+  reason_code  text NOT NULL,
   note         text,
-  status       public.leave_status not null default 'pending',
+  status       public.leave_status NOT NULL DEFAULT 'pending',
   approval_id  uuid,
-  created_at   timestamptz not null default now()
+  created_at   timestamptz NOT NULL DEFAULT now()
 );
 
-create table public.bookings (
-  id                  uuid primary key default gen_random_uuid(),
-  source              public.booking_source not null,
-  branch_id           uuid not null references public.branches(id),
-  patient_id          uuid references public.patients(id),
-  guest               jsonb,                                -- booking website tanpa akun: {"name","phone"}
-  service_id          uuid not null references public.services(id),
-  location_type       public.location_type not null default 'clinic',
-  address             jsonb,                                -- snapshot alamat home visit
-  preferred_staff_id  uuid references public.staff(id),
-  requested_start     timestamptz not null,
-  proposed_start      timestamptz,
-  note                text,
-  status              public.booking_status not null default 'pending',
-  reject_reason       text,
-  dp_invoice_id       uuid,
-  session_id          uuid,
-  responded_by        uuid references public.staff(id),
-  responded_at        timestamptz,
-  created_at          timestamptz not null default now(),
-  check (patient_id is not null or guest is not null)
-);
-create index on public.bookings (branch_id, status, requested_start);
-
-create table public.sessions (
-  id                    uuid primary key default gen_random_uuid(),
-  branch_id             uuid not null references public.branches(id),
-  patient_id            uuid not null references public.patients(id),
-  service_id            uuid not null references public.services(id),
-  therapist_id          uuid references public.staff(id),
-  room_id               uuid references public.rooms(id),
-  location_type         public.location_type not null default 'clinic',
-  address               jsonb,                              -- snapshot alamat untuk home visit
-  scheduled_start       timestamptz not null,
-  scheduled_end         timestamptz not null check (scheduled_end > scheduled_start),
-  status                public.session_status not null default 'scheduled',
-  status_reason         text,
-  is_walk_in            boolean not null default false,
-  booking_id            uuid references public.bookings(id),
-  rescheduled_from_id   uuid references public.sessions(id),
-  needs_action          boolean not null default false,      -- KS-08 sesi tanpa pengganti
-  arrived_at            timestamptz,
-  started_at            timestamptz,
-  ended_at              timestamptz,
-  price_snapshot        jsonb,                               -- harga layanan saat sesi dibuat (§KS-09)
-  created_by            uuid references public.staff(id),
-  created_at            timestamptz not null default now(),
-  updated_at            timestamptz not null default now(),
-  version               int not null default 1
-);
-create index on public.sessions (branch_id, scheduled_start);
-create index on public.sessions (therapist_id, scheduled_start);
-create index on public.sessions (patient_id, scheduled_start desc);
--- satu terapis hanya boleh punya 1 sesi berjalan
-create unique index sessions_one_running_per_therapist on public.sessions (therapist_id) where status = 'in_progress';
-alter table public.bookings add constraint bookings_session_fk foreign key (session_id) references public.sessions(id);
-
-
-create table public.reschedule_requests (                      -- terapis minta pindah jadwal (TR-01)
-  id            uuid primary key default gen_random_uuid(),
-  session_id    uuid not null references public.sessions(id),
-  requested_by  uuid not null references public.staff(id),
-  reason        text not null,
+CREATE TABLE sys.reschedule_requests (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  session_id     uuid NOT NULL REFERENCES public.sessions(id) ON DELETE CASCADE,
+  requested_by   uuid NOT NULL REFERENCES public.staff(id) ON DELETE CASCADE,
+  reason         text NOT NULL,
   proposed_start timestamptz,
-  status        text not null default 'pending' check (status in ('pending','done','rejected')),
-  created_at    timestamptz not null default now()
+  status         text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','done','rejected')),
+  created_at     timestamptz NOT NULL DEFAULT now()
 );
 
-create table public.home_visits (
-  session_id            uuid primary key references public.sessions(id),
+CREATE TABLE sys.home_visits (
+  session_id            uuid PRIMARY KEY REFERENCES public.sessions(id) ON DELETE CASCADE,
   checkin_at            timestamptz,
   checkin_lat           double precision,
   checkin_lng           double precision,
   checkin_accuracy_m    real,
   checkin_distance_m    real,
-  checkin_manual_reason text,                              -- di luar radius / GPS tidak akurat
+  checkin_manual_reason text,
   checkout_at           timestamptz,
-  distance_km           numeric(6,2),                      -- cabang → alamat (untuk ongkos transport)
-  transport_fee         bigint not null default 0,
-  cancelled_on_site     boolean not null default false,
+  distance_km           numeric(6,2),
+  transport_fee         bigint NOT NULL DEFAULT 0,
+  cancelled_on_site     boolean NOT NULL DEFAULT false,
   cancel_reason         text,
-  checklist             jsonb not null default '[]'::jsonb  -- [{"item":"Lampu infrared","checked":true}]
+  checklist             jsonb NOT NULL DEFAULT '[]'::jsonb
 );
 
--- ---------------------------------------------------------------------
--- REKAM SESI (klinis)
--- ---------------------------------------------------------------------
-create table public.session_records (
-  session_id              uuid primary key references public.sessions(id),
-  complaint               text not null,
-  injury_id               uuid references public.injuries(id),
-  cause                   public.injury_cause,
-  cause_note              text,
-  injury_duration_value   smallint,
-  injury_duration_unit    public.duration_unit,
-  analysis                text,                               -- INTERNAL: tidak pernah dikirim ke pasien
-  conclusion              text,
-  pain_before             smallint check (pain_before between 0 and 10),
-  pain_after              smallint check (pain_after between 0 and 10),
-  treatments              text[] not null default '{}',       -- kode chip treatment
-  treatment_note          text,
-  extra_points            smallint not null default 0 check (extra_points >= 0),   -- item tagihan tambahan
-  injury_surcharge        boolean not null default false,
-  summary_sent_at         timestamptz,
-  created_by              uuid not null references public.staff(id),
-  created_at              timestamptz not null default now(),
-  updated_at              timestamptz not null default now(),
-  version                 int not null default 1,
-  deleted_at              timestamptz,
-  deleted_by              uuid references public.staff(id)
-);
-
-create table public.session_body_areas (
-  session_id  uuid not null references public.session_records(session_id) on delete cascade,
-  area_code   text not null references public.body_areas(code),
-  side        public.body_side not null,
-  mode        public.body_mode not null,
-  primary key (session_id, area_code, side, mode)
-);
-
-create table public.session_record_revisions (                 -- riwayat edit, addendum, salinan konflik
-  id          bigint generated always as identity primary key,
-  session_id  uuid not null references public.session_records(session_id),
-  kind        text not null check (kind in ('edit','addendum','conflict_copy','delete')),
+CREATE TABLE sys.session_record_revisions (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  session_id  uuid NOT NULL REFERENCES public.session_records(session_id) ON DELETE CASCADE,
+  kind        text NOT NULL CHECK (kind IN ('edit','addendum','conflict_copy','delete')),
   version     int,
-  snapshot    jsonb,                                         -- isi record sebelum perubahan / isi addendum
-  actor_id    uuid not null references public.staff(id),
+  snapshot    jsonb,
+  actor_id    uuid NOT NULL REFERENCES public.staff(id) ON DELETE CASCADE,
   device_id   text,
-  at          timestamptz not null default now()
+  at          timestamptz NOT NULL DEFAULT now()
 );
 
-create table public.legacy_records (                           -- tabel `perawatan` lama, baca-saja ("Catatan lama")
-  id              bigint primary key,                        -- perawatan.id lama
-  patient_id      uuid not null references public.patients(id),
+CREATE TABLE sys.legacy_records (
+  id              bigint PRIMARY KEY,
+  patient_id      uuid NOT NULL REFERENCES public.patients(id) ON DELETE CASCADE,
   record_date     date,
   complaint       text,
   cause           text,
@@ -507,515 +649,503 @@ create table public.legacy_records (                           -- tabel `perawat
   conclusion      text,
   therapist_name  text,
   xray_url        text,
-  imported_at     timestamptz not null default now()
+  imported_at     timestamptz NOT NULL DEFAULT now()
 );
 
-create table public.attachments (
-  id            uuid primary key default gen_random_uuid(),
-  owner_type    public.attachment_owner not null,
-  owner_id      uuid not null,
-  kind          public.attachment_kind not null,
-  storage_path  text not null unique,                       -- bucket/obyek Supabase Storage (privat)
-  mime          text not null,
-  size_bytes    bigint not null check (size_bytes > 0),
-  duration_sec  int,
-  status        public.upload_status not null default 'pending',
-  uploaded_by_type public.subject_type not null,
-  uploaded_by   uuid,
-  created_at    timestamptz not null default now(),
-  uploaded_at   timestamptz
+CREATE TABLE sys.attachments (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_type       public.attachment_owner NOT NULL,
+  owner_id         uuid NOT NULL,
+  kind             public.attachment_kind NOT NULL,
+  storage_path     text NOT NULL UNIQUE,
+  mime             text NOT NULL,
+  size_bytes       bigint NOT NULL CHECK (size_bytes > 0),
+  duration_sec     int,
+  status           public.upload_status NOT NULL DEFAULT 'pending',
+  uploaded_by_type public.subject_type NOT NULL,
+  uploaded_by      uuid,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  uploaded_at      timestamptz
 );
-create index on public.attachments (owner_type, owner_id);
 
-create table public.exercise_programs (
-  id          uuid primary key default gen_random_uuid(),
-  patient_id  uuid not null references public.patients(id),
-  session_id  uuid references public.sessions(id),
-  staff_id    uuid not null references public.staff(id),
-  starts_on   date not null,
-  ends_on     date not null check (ends_on >= starts_on),
+CREATE TABLE sys.exercise_programs (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  patient_id  uuid NOT NULL REFERENCES public.patients(id) ON DELETE CASCADE,
+  session_id  uuid REFERENCES public.sessions(id) ON DELETE SET NULL,
+  staff_id    uuid NOT NULL REFERENCES public.staff(id) ON DELETE CASCADE,
+  starts_on   date NOT NULL,
+  ends_on     date NOT NULL CHECK (ends_on >= starts_on),
   note        text,
-  status      public.program_status not null default 'active',
+  status      public.program_status NOT NULL DEFAULT 'active',
   sent_at     timestamptz,
-  created_at  timestamptz not null default now()
+  created_at  timestamptz NOT NULL DEFAULT now()
 );
-create table public.exercise_program_items (
-  id            uuid primary key default gen_random_uuid(),
-  program_id    uuid not null references public.exercise_programs(id) on delete cascade,
-  exercise_id   uuid not null references public.exercises(id),
+
+CREATE TABLE sys.exercise_program_items (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  program_id    uuid NOT NULL REFERENCES sys.exercise_programs(id) ON DELETE CASCADE,
+  exercise_id   uuid NOT NULL REFERENCES sys.exercises(id) ON DELETE CASCADE,
   sets          smallint,
   reps          smallint,
   duration_sec  int,
-  per_day       smallint not null default 1 check (per_day between 1 and 10),
-  sort_order    int not null default 0
-);
-create table public.exercise_logs (
-  id               uuid primary key default gen_random_uuid(),
-  program_item_id  uuid not null references public.exercise_program_items(id),
-  log_date         date not null,
-  done             boolean not null default true,
-  note             text check (length(note) <= 300),
-  pain_flag        boolean not null default false,          -- kata kunci nyeri berat → ditandai di TR-05
-  created_at       timestamptz not null default now(),
-  unique (program_item_id, log_date)
+  per_day       smallint NOT NULL DEFAULT 1 CHECK (per_day BETWEEN 1 AND 10),
+  sort_order    int NOT NULL DEFAULT 0
 );
 
--- ---------------------------------------------------------------------
--- TAGIHAN & PEMBAYARAN
--- ---------------------------------------------------------------------
-create table public.vouchers (
-  id                 uuid primary key default gen_random_uuid(),
-  code               citext not null unique check (code ~ '^[A-Z0-9]{3,20}$'),
-  type               public.discount_type not null,
-  value              bigint not null check (value > 0),
-  min_amount         bigint not null default 0,
+CREATE TABLE sys.exercise_logs (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  program_item_id  uuid NOT NULL REFERENCES sys.exercise_program_items(id) ON DELETE CASCADE,
+  log_date         date NOT NULL,
+  done             boolean NOT NULL DEFAULT true,
+  note             text CHECK (length(note) <= 300),
+  pain_flag        boolean NOT NULL DEFAULT false,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (program_item_id, log_date)
+);
+
+CREATE TABLE sys.vouchers (
+  id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  code               citext NOT NULL UNIQUE CHECK (code ~ '^[A-Z0-9]{3,20}$'),
+  type               public.discount_type NOT NULL,
+  value              bigint NOT NULL CHECK (value > 0),
+  min_amount         bigint NOT NULL DEFAULT 0,
   service_ids        uuid[],
   branch_ids         uuid[],
-  starts_at          timestamptz not null,
-  ends_at            timestamptz not null check (ends_at > starts_at),
+  starts_at          timestamptz NOT NULL,
+  ends_at            timestamptz NOT NULL CHECK (ends_at > starts_at),
   quota_total        int,
   quota_per_patient  int,
-  is_active          boolean not null default true,
-  created_at         timestamptz not null default now(),
-  check (type <> 'percent' or value <= 100)
+  is_active          boolean NOT NULL DEFAULT true,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  CHECK (type <> 'percent' OR value <= 100)
+);
+ALTER TABLE public.invoices ADD CONSTRAINT invoices_voucher_fk FOREIGN KEY (voucher_id) REFERENCES sys.vouchers(id) ON DELETE SET NULL;
+
+CREATE TABLE sys.invoice_items (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  invoice_id   uuid NOT NULL REFERENCES public.invoices(id) ON DELETE CASCADE,
+  kind         public.item_kind NOT NULL,
+  service_id   uuid REFERENCES public.services(id) ON DELETE SET NULL,
+  package_id   uuid REFERENCES sys.packages(id) ON DELETE SET NULL,
+  description  text NOT NULL,
+  qty          int NOT NULL DEFAULT 1 CHECK (qty >= 1),
+  unit_price   bigint NOT NULL,
+  amount       bigint NOT NULL,
+  sort_order   int NOT NULL DEFAULT 0,
+  CHECK (amount = qty * unit_price)
 );
 
-create table public.invoices (
-  id                       uuid primary key default gen_random_uuid(),
-  number                   text unique,                      -- diisi saat terbit: INV-PST-2610-00123
-  branch_id                uuid not null references public.branches(id),
-  patient_id               uuid not null references public.patients(id),
-  session_id               uuid unique references public.sessions(id),
-  kind                     public.invoice_kind not null,
-  status                   public.invoice_status not null default 'draft',
-  subtotal                 bigint not null default 0 check (subtotal >= 0),
-  member_discount          bigint not null default 0 check (member_discount >= 0),
-  voucher_id               uuid references public.vouchers(id),
-  voucher_discount         bigint not null default 0 check (voucher_discount >= 0),
-  manual_discount          bigint not null default 0 check (manual_discount >= 0),
-  manual_discount_reason   text,
-  manual_discount_status   text check (manual_discount_status in ('none','pending_approval','approved','rejected')) default 'none',
-  points_used              int not null default 0 check (points_used >= 0),
-  points_discount          bigint not null default 0 check (points_discount >= 0),
-  total                    bigint not null default 0 check (total >= 0),
-  paid_amount              bigint not null default 0 check (paid_amount >= 0),
-  refunded_amount          bigint not null default 0 check (refunded_amount >= 0),
-  balance                  bigint generated always as (greatest(total - paid_amount, 0)) stored,
-  issued_at                timestamptz,
-  issued_by                uuid references public.staff(id),
-  paid_at                  timestamptz,
-  cancelled_at             timestamptz,
-  cancel_reason            text,
-  business_date            date,                              -- tanggal kas (untuk tutup kas)
-  created_at               timestamptz not null default now(),
-  updated_at               timestamptz not null default now(),
-  version                  int not null default 1,
-  check (status <> 'cancelled' or cancel_reason is not null)
+CREATE TABLE sys.package_ownerships (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  patient_id      uuid NOT NULL REFERENCES public.patients(id) ON DELETE CASCADE,
+  package_id      uuid NOT NULL REFERENCES sys.packages(id) ON DELETE CASCADE,
+  branch_id       uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  invoice_id      uuid REFERENCES public.invoices(id) ON DELETE SET NULL,
+  sessions_total  int NOT NULL CHECK (sessions_total >= 1),
+  sessions_used   int NOT NULL DEFAULT 0 CHECK (sessions_used >= 0),
+  starts_on       date NOT NULL,
+  expires_on      date NOT NULL CHECK (expires_on >= starts_on),
+  status          public.ownership_status NOT NULL DEFAULT 'pending_payment',
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  CHECK (sessions_used <= sessions_total)
 );
-create index on public.invoices (branch_id, status, created_at desc);
-create index on public.invoices (patient_id, created_at desc);
-alter table public.bookings add constraint bookings_dp_invoice_fk foreign key (dp_invoice_id) references public.invoices(id);
+ALTER TABLE public.payments ADD CONSTRAINT payments_package_ownership_fk FOREIGN KEY (package_ownership_id) REFERENCES sys.package_ownerships(id) ON DELETE SET NULL;
+ALTER TABLE public.payments ADD CONSTRAINT payments_proof_attachment_fk FOREIGN KEY (proof_attachment_id) REFERENCES sys.attachments(id) ON DELETE SET NULL;
 
-create table public.invoice_items (
-  id           uuid primary key default gen_random_uuid(),
-  invoice_id   uuid not null references public.invoices(id) on delete cascade,
-  kind         public.item_kind not null,
-  service_id   uuid references public.services(id),
-  package_id   uuid references public.packages(id),
-  description  text not null,
-  qty          int not null default 1 check (qty >= 1),
-  unit_price   bigint not null,
-  amount       bigint not null,
-  sort_order   int not null default 0,
-  check (amount = qty * unit_price)
-);
-
-create table public.package_ownerships (
-  id              uuid primary key default gen_random_uuid(),
-  patient_id      uuid not null references public.patients(id),
-  package_id      uuid not null references public.packages(id),
-  branch_id       uuid not null references public.branches(id),
-  invoice_id      uuid references public.invoices(id),
-  sessions_total  int not null check (sessions_total >= 1),
-  sessions_used   int not null default 0 check (sessions_used >= 0),
-  starts_on       date not null,
-  expires_on      date not null check (expires_on >= starts_on),
-  status          public.ownership_status not null default 'pending_payment',
-  created_at      timestamptz not null default now(),
-  check (sessions_used <= sessions_total)
-);
-create index on public.package_ownerships (patient_id, status);
-
-create table public.payments (
-  id                    uuid primary key default gen_random_uuid(),   -- boleh dari klien (tunai offline)
-  invoice_id            uuid not null references public.invoices(id),
-  method                public.payment_method not null,
-  amount                bigint not null check (amount > 0),
-  status                public.payment_status not null default 'pending',
-  -- tunai
-  cash_received         bigint,
-  change_given          bigint,
-  -- paket & poin
-  package_ownership_id  uuid references public.package_ownerships(id),
-  points_used           int,
-  -- gateway
-  gateway               public.payment_gateway,
-  gateway_ref           text,
-  gateway_payload       jsonb,
-  qr_string             text,
-  va_bank               text,
-  va_number             text,
-  payment_url           text,
-  expires_at            timestamptz,
-  -- transfer manual
-  bank_name             text,
-  proof_attachment_id   uuid references public.attachments(id),
-  verified_by           uuid references public.staff(id),
-  verified_at           timestamptz,
-  reject_reason         text,
-  -- umum
-  collected_by          uuid references public.staff(id),
-  collected_at_location public.collect_location not null default 'clinic',
-  paid_at               timestamptz,
-  offline_created_at    timestamptz,                         -- tunai yang dicatat saat offline
-  created_at            timestamptz not null default now(),
-  updated_at            timestamptz not null default now(),
-  unique (gateway, gateway_ref)
-);
-create index on public.payments (invoice_id);
-create index on public.payments (status, expires_at) where status in ('pending','awaiting_verification');
--- cegah "tagih ganda": hanya satu pembayaran gateway yang sedang menunggu per tagihan
-create unique index payments_one_pending_gateway on public.payments (invoice_id) where status = 'pending' and method in ('qris','va','payment_link','ewallet');
-
-create table public.package_usages (
-  id                    uuid primary key default gen_random_uuid(),
-  package_ownership_id  uuid not null references public.package_ownerships(id),
-  session_id            uuid references public.sessions(id),
-  payment_id            uuid references public.payments(id),
-  used_at               timestamptz not null default now(),
+CREATE TABLE sys.package_usages (
+  id                    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  package_ownership_id  uuid NOT NULL REFERENCES sys.package_ownerships(id) ON DELETE CASCADE,
+  session_id            uuid REFERENCES public.sessions(id) ON DELETE SET NULL,
+  payment_id            uuid REFERENCES public.payments(id) ON DELETE SET NULL,
+  used_at               timestamptz NOT NULL DEFAULT now(),
   reversed_at           timestamptz
 );
 
-create table public.points_ledger (
-  id          bigint generated always as identity primary key,
-  patient_id  uuid not null references public.patients(id),
-  delta       int not null check (delta <> 0),
-  reason      public.points_reason not null,
-  invoice_id  uuid references public.invoices(id),
-  payment_id  uuid references public.payments(id),
+CREATE TABLE sys.points_ledger (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  patient_id  uuid NOT NULL REFERENCES public.patients(id) ON DELETE CASCADE,
+  delta       int NOT NULL CHECK (delta <> 0),
+  reason      public.points_reason NOT NULL,
+  invoice_id  uuid REFERENCES public.invoices(id) ON DELETE SET NULL,
+  payment_id  uuid REFERENCES public.payments(id) ON DELETE SET NULL,
   expires_at  timestamptz,
   note        text,
-  created_at  timestamptz not null default now()
-);
-create index on public.points_ledger (patient_id, created_at desc);
-
-create table public.voucher_redemptions (
-  voucher_id  uuid not null references public.vouchers(id),
-  invoice_id  uuid not null references public.invoices(id),
-  patient_id  uuid not null references public.patients(id),
-  amount      bigint not null,
-  redeemed_at timestamptz not null default now(),
-  primary key (voucher_id, invoice_id)
+  created_at  timestamptz NOT NULL DEFAULT now()
 );
 
-create table public.receipt_counters (                         -- nomor struk berurutan per cabang
-  branch_id   uuid primary key references public.branches(id),
-  last_value  int not null default 0
+CREATE TABLE sys.voucher_redemptions (
+  voucher_id  uuid NOT NULL REFERENCES sys.vouchers(id) ON DELETE CASCADE,
+  invoice_id  uuid NOT NULL REFERENCES public.invoices(id) ON DELETE CASCADE,
+  patient_id  uuid NOT NULL REFERENCES public.patients(id) ON DELETE CASCADE,
+  amount      bigint NOT NULL,
+  redeemed_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (voucher_id, invoice_id)
 );
-create table public.receipts (
-  id          uuid primary key default gen_random_uuid(),
-  invoice_id  uuid not null references public.invoices(id),
-  branch_id   uuid not null references public.branches(id),
-  number      text not null unique,                         -- STR-PST-02841
-  issued_at   timestamptz not null default now(),
-  snapshot    jsonb not null,                               -- isi struk §6.4.5 saat terbit (tanpa catatan medis)
-  pdf_path    text,
+
+CREATE TABLE sys.receipt_counters (
+  branch_id   uuid PRIMARY KEY REFERENCES public.branches(id) ON DELETE CASCADE,
+  last_value  int NOT NULL DEFAULT 0
+);
+
+CREATE TABLE sys.receipts (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  invoice_id   uuid NOT NULL REFERENCES public.invoices(id) ON DELETE CASCADE,
+  branch_id    uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  number       text NOT NULL UNIQUE,
+  issued_at    timestamptz NOT NULL DEFAULT now(),
+  snapshot     jsonb NOT NULL,
+  pdf_path     text,
   last_sent_at timestamptz
 );
 
-create table public.refunds (
-  id                   uuid primary key default gen_random_uuid(),
-  invoice_id           uuid not null references public.invoices(id),
-  payment_id           uuid references public.payments(id),
-  kind                 public.refund_kind not null,
-  amount               bigint not null check (amount > 0),
-  reason_code          text not null,
+CREATE TABLE sys.refunds (
+  id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  invoice_id           uuid NOT NULL REFERENCES public.invoices(id) ON DELETE CASCADE,
+  payment_id           uuid REFERENCES public.payments(id) ON DELETE SET NULL,
+  kind                 public.refund_kind NOT NULL,
+  amount               bigint NOT NULL CHECK (amount > 0),
+  reason_code          text NOT NULL,
   note                 text,
-  method               text not null check (method in ('gateway','cash','transfer_manual','package_quota','points')),
-  proof_attachment_id  uuid references public.attachments(id),
-  impact               jsonb,                               -- {"package_sessions":1,"points":45,"commission":-25000}
-  status               public.refund_status not null default 'requested',
+  method               text NOT NULL CHECK (method IN ('gateway','cash','transfer_manual','package_quota','points')),
+  proof_attachment_id  uuid REFERENCES sys.attachments(id) ON DELETE SET NULL,
+  impact               jsonb,
+  status               public.refund_status NOT NULL DEFAULT 'requested',
   approval_id          uuid,
-  requested_by         uuid not null references public.staff(id),
-  processed_by         uuid references public.staff(id),
+  requested_by         uuid NOT NULL REFERENCES public.staff(id) ON DELETE CASCADE,
+  processed_by         uuid REFERENCES public.staff(id) ON DELETE SET NULL,
   processed_at         timestamptz,
   gateway_ref          text,
-  created_at           timestamptz not null default now()
+  created_at           timestamptz NOT NULL DEFAULT now()
 );
 
-create table public.cash_handovers (                           -- kas tunai terapis home visit (TR-11 / KS-16)
-  id               uuid primary key default gen_random_uuid(),
-  therapist_id     uuid not null references public.staff(id),
-  branch_id        uuid not null references public.branches(id),
-  business_date    date not null,
-  amount_expected  bigint not null check (amount_expected >= 0),
+CREATE TABLE sys.cash_handovers (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  therapist_id     uuid NOT NULL REFERENCES public.staff(id) ON DELETE CASCADE,
+  branch_id        uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  business_date    date NOT NULL,
+  amount_expected  bigint NOT NULL CHECK (amount_expected >= 0),
   amount_received  bigint,
-  payment_ids      uuid[] not null default '{}',
-  status           public.handover_status not null default 'carried',
-  cashier_id       uuid references public.staff(id),
+  payment_ids      uuid[] NOT NULL DEFAULT '{}',
+  status           public.handover_status NOT NULL DEFAULT 'carried',
+  cashier_id       uuid REFERENCES public.staff(id) ON DELETE SET NULL,
   note             text,
   handed_at        timestamptz,
   received_at      timestamptz,
-  created_at       timestamptz not null default now(),
-  check (status <> 'received_with_diff' or note is not null)
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  CHECK (status <> 'received_with_diff' OR note IS NOT NULL)
 );
 
-create table public.cash_closings (                            -- tutup kas harian (KS-17)
-  id             uuid primary key default gen_random_uuid(),
-  branch_id      uuid not null references public.branches(id),
-  business_date  date not null,
-  expected       jsonb not null,                            -- {"cash":..,"qris":..,"va":..,"transfer_manual":..}
-  counted_cash   bigint not null check (counted_cash >= 0),
-  difference     bigint not null,
+CREATE TABLE sys.cash_closings (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  branch_id      uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  business_date  date NOT NULL,
+  expected       jsonb NOT NULL,
+  counted_cash   bigint NOT NULL CHECK (counted_cash >= 0),
+  difference     bigint NOT NULL,
   note           text,
-  closed_by      uuid not null references public.staff(id),
-  closed_at      timestamptz not null default now(),
-  unique (branch_id, business_date),
-  check (difference = 0 or note is not null)
+  closed_by      uuid NOT NULL REFERENCES public.staff(id) ON DELETE CASCADE,
+  closed_at      timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (branch_id, business_date),
+  CHECK (difference = 0 OR note IS NOT NULL)
 );
 
-create table public.gateway_settlements (                      -- rekonsiliasi (OW-19)
-  id              uuid primary key default gen_random_uuid(),
-  gateway         public.payment_gateway not null,
-  settlement_date date not null,
-  gateway_ref     text not null,
-  payment_id      uuid references public.payments(id),
-  gross           bigint not null,
-  mdr             bigint not null default 0,
-  net             bigint not null,
-  match_status    public.settle_status not null default 'unsettled',
-  checked_by      uuid references public.staff(id),
+CREATE TABLE sys.gateway_settlements (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  gateway         public.payment_gateway NOT NULL,
+  settlement_date date NOT NULL,
+  gateway_ref     text NOT NULL,
+  payment_id      uuid REFERENCES public.payments(id) ON DELETE SET NULL,
+  gross           bigint NOT NULL,
+  mdr             bigint NOT NULL DEFAULT 0,
+  net             bigint NOT NULL,
+  match_status    public.settle_status NOT NULL DEFAULT 'unsettled',
+  checked_by      uuid REFERENCES public.staff(id) ON DELETE SET NULL,
   checked_note    text,
-  imported_at     timestamptz not null default now(),
-  unique (gateway, gateway_ref)
+  imported_at     timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (gateway, gateway_ref)
 );
 
--- ---------------------------------------------------------------------
--- KOMISI
--- ---------------------------------------------------------------------
-create table public.commission_rules (
-  id              uuid primary key default gen_random_uuid(),
-  scope           public.commission_scope not null,
-  service_id      uuid references public.services(id),
-  staff_id        uuid references public.staff(id),          -- pengecualian per terapis (null = berlaku umum)
-  type            public.discount_type not null,
-  value           bigint not null check (value >= 0),
-  effective_from  date not null,
-  created_by      uuid references public.staff(id),
-  created_at      timestamptz not null default now(),
-  check (type <> 'percent' or value <= 100)
+CREATE TABLE sys.commission_rules (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  scope           public.commission_scope NOT NULL,
+  service_id      uuid REFERENCES public.services(id) ON DELETE CASCADE,
+  staff_id        uuid REFERENCES public.staff(id) ON DELETE CASCADE,
+  type            public.discount_type NOT NULL,
+  value           bigint NOT NULL CHECK (value >= 0),
+  effective_from  date NOT NULL,
+  created_by      uuid REFERENCES public.staff(id) ON DELETE SET NULL,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  CHECK (type <> 'percent' OR value <= 100)
 );
 
-create table public.commissions (
-  id           uuid primary key default gen_random_uuid(),
-  staff_id     uuid not null references public.staff(id),
-  session_id   uuid references public.sessions(id),
-  invoice_id   uuid references public.invoices(id),
-  refund_id    uuid references public.refunds(id),
-  period       date not null,                              -- tanggal 1 bulan komisi
-  amount       bigint not null,                            -- negatif untuk koreksi refund
-  basis        jsonb,                                      -- aturan & nilai dasar yang dipakai
-  status       public.commission_status not null default 'estimated',
-  approved_by  uuid references public.staff(id),
+CREATE TABLE sys.commissions (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  staff_id     uuid NOT NULL REFERENCES public.staff(id) ON DELETE CASCADE,
+  session_id   uuid REFERENCES public.sessions(id) ON DELETE SET NULL,
+  invoice_id   uuid REFERENCES public.invoices(id) ON DELETE SET NULL,
+  refund_id    uuid REFERENCES sys.refunds(id) ON DELETE SET NULL,
+  period       date NOT NULL,
+  amount       bigint NOT NULL,
+  basis        jsonb,
+  status       public.commission_status NOT NULL DEFAULT 'estimated',
+  approved_by  uuid REFERENCES public.staff(id) ON DELETE SET NULL,
   approved_at  timestamptz,
   paid_at      timestamptz,
   paid_note    text,
-  created_at   timestamptz not null default now()
+  created_at   timestamptz NOT NULL DEFAULT now()
 );
-create index on public.commissions (staff_id, period);
 
--- ---------------------------------------------------------------------
--- OPERASIONAL: persetujuan, notifikasi, pesan keluar, audit, ekspor
--- ---------------------------------------------------------------------
-create table public.approvals (
-  id            uuid primary key default gen_random_uuid(),
-  type          public.approval_type not null,
-  branch_id     uuid references public.branches(id),
-  subject_type  text not null,                             -- 'leave_request','refund','invoice','staff',...
-  subject_id    uuid not null,
-  payload       jsonb not null default '{}'::jsonb,        -- konteks yang ditampilkan di OW-06
-  requested_by  uuid references public.staff(id),
-  status        public.approval_status not null default 'pending',
-  decided_by    uuid references public.staff(id),
+CREATE TABLE sys.approvals (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  type          public.approval_type NOT NULL,
+  branch_id     uuid REFERENCES public.branches(id) ON DELETE CASCADE,
+  subject_type  text NOT NULL,
+  subject_id    uuid NOT NULL,
+  payload       jsonb NOT NULL DEFAULT '{}'::jsonb,
+  requested_by  uuid REFERENCES public.staff(id) ON DELETE SET NULL,
+  status        public.approval_status NOT NULL DEFAULT 'pending',
+  decided_by    uuid REFERENCES public.staff(id) ON DELETE SET NULL,
   decided_at    timestamptz,
   reason        text,
-  created_at    timestamptz not null default now(),
-  check (status <> 'rejected' or reason is not null)
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  CHECK (status <> 'rejected' OR reason IS NOT NULL)
 );
-create index on public.approvals (status, type, created_at desc);
-alter table public.leave_requests add constraint leave_approval_fk foreign key (approval_id) references public.approvals(id);
-alter table public.refunds add constraint refund_approval_fk foreign key (approval_id) references public.approvals(id);
+ALTER TABLE sys.leave_requests ADD CONSTRAINT leave_approval_fk FOREIGN KEY (approval_id) REFERENCES sys.approvals(id) ON DELETE SET NULL;
+ALTER TABLE sys.refunds ADD CONSTRAINT refund_approval_fk FOREIGN KEY (approval_id) REFERENCES sys.approvals(id) ON DELETE SET NULL;
 
-create table public.notifications (
-  id              uuid primary key default gen_random_uuid(),
-  recipient_type  public.subject_type not null check (recipient_type in ('staff','patient')),
-  recipient_id    uuid not null,
-  type            text not null,                           -- 'session.patient_arrived','booking.new','payment.paid',...
-  title           text not null,
-  body            text not null,
-  deep_link       text,                                    -- 'onelotus://sessions/{id}'
-  data            jsonb not null default '{}'::jsonb,
+CREATE TABLE sys.notifications (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  recipient_type  public.subject_type NOT NULL CHECK (recipient_type IN ('staff','patient')),
+  recipient_id    uuid NOT NULL,
+  type            text NOT NULL,
+  title           text NOT NULL,
+  body            text NOT NULL,
+  deep_link       text,
+  data            jsonb NOT NULL DEFAULT '{}'::jsonb,
   read_at         timestamptz,
   deleted_at      timestamptz,
-  created_at      timestamptz not null default now()
-);
-create index on public.notifications (recipient_type, recipient_id, created_at desc) where deleted_at is null;
-
-create table public.notification_prefs (
-  subject_type  public.subject_type not null,
-  subject_id    uuid not null,
-  type          text not null,
-  enabled       boolean not null default true,
-  primary key (subject_type, subject_id, type)
-);
-create table public.quiet_hours (
-  subject_type  public.subject_type not null,
-  subject_id    uuid not null,
-  starts        time not null default '21:00',
-  ends          time not null default '07:00',
-  enabled       boolean not null default false,
-  primary key (subject_type, subject_id)
+  created_at      timestamptz NOT NULL DEFAULT now()
 );
 
-create table public.announcements (
-  id          uuid primary key default gen_random_uuid(),
-  title       text not null,
-  body        text not null,
-  roles       public.staff_role[] not null,
+CREATE TABLE sys.notification_prefs (
+  subject_type  public.subject_type NOT NULL,
+  subject_id    uuid NOT NULL,
+  type          text NOT NULL,
+  enabled       boolean NOT NULL DEFAULT true,
+  PRIMARY KEY (subject_type, subject_id, type)
+);
+
+CREATE TABLE sys.quiet_hours (
+  subject_type  public.subject_type NOT NULL,
+  subject_id    uuid NOT NULL,
+  starts        time NOT NULL DEFAULT '21:00',
+  ends          time NOT NULL DEFAULT '07:00',
+  enabled       boolean NOT NULL DEFAULT false,
+  PRIMARY KEY (subject_type, subject_id)
+);
+
+CREATE TABLE sys.announcements (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  title       text NOT NULL,
+  body        text NOT NULL,
+  roles       public.staff_role[] NOT NULL,
   branch_ids  uuid[],
-  send_at     timestamptz not null default now(),
+  send_at     timestamptz NOT NULL DEFAULT now(),
   sent_at     timestamptz,
-  created_by  uuid not null references public.staff(id),
-  created_at  timestamptz not null default now()
+  created_by  uuid NOT NULL REFERENCES public.staff(id) ON DELETE CASCADE,
+  created_at  timestamptz NOT NULL DEFAULT now()
 );
 
-create table public.message_outbox (                           -- WhatsApp/push/SMS dikirim worker, dengan retry
-  id            uuid primary key default gen_random_uuid(),
-  channel       public.channel not null,
-  recipient     text not null,                             -- nomor WA / push token
+CREATE TABLE sys.message_outbox (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  channel       public.channel NOT NULL,
+  recipient     text NOT NULL,
   template_key  text,
-  variables     jsonb not null default '{}'::jsonb,
+  variables     jsonb NOT NULL DEFAULT '{}'::jsonb,
   body          text,
   related_type  text,
   related_id    uuid,
   campaign_id   uuid,
-  status        public.outbox_status not null default 'queued',
-  attempts      int not null default 0,
+  status        public.outbox_status NOT NULL DEFAULT 'queued',
+  attempts      int NOT NULL DEFAULT 0,
   last_error    text,
   provider_ref  text,
-  send_after    timestamptz not null default now(),
+  send_after    timestamptz NOT NULL DEFAULT now(),
   sent_at       timestamptz,
-  created_at    timestamptz not null default now()
+  created_at    timestamptz NOT NULL DEFAULT now()
 );
-create index on public.message_outbox (status, send_after) where status in ('queued','failed');
 
-
-create table public.audit_logs (                               -- append-only
-  id           bigint generated always as identity primary key,
-  at           timestamptz not null default now(),
-  actor_type   public.subject_type not null,
+CREATE TABLE sys.audit_logs (
+  id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  at           timestamptz NOT NULL DEFAULT now(),
+  actor_type   public.subject_type NOT NULL,
   actor_id     uuid,
-  action       text not null,                             -- 'view','create','update','archive','delete','export','login','approve',...
-  object_type  text not null,
+  action       text NOT NULL,
+  object_type  text NOT NULL,
   object_id    text,
   patient_id   uuid,
   branch_id    uuid,
   device_id    text,
   ip           inet,
   request_id   text,
-  meta         jsonb not null default '{}'::jsonb
+  meta         jsonb NOT NULL DEFAULT '{}'::jsonb
 );
-create index on public.audit_logs (at desc);
-create index on public.audit_logs (actor_id, at desc);
-create index on public.audit_logs (patient_id, at desc) where patient_id is not null;
 
-create or replace function public.audit_logs_immutable() returns trigger language plpgsql as $$
-begin
-  raise exception 'audit_logs bersifat append-only';
-end $$;
-create trigger audit_logs_no_update before update or delete on public.audit_logs
-  for each row execute function public.audit_logs_immutable();
-
-create table public.exports (
-  id                uuid primary key default gen_random_uuid(),
-  requested_by      uuid not null references public.staff(id),
-  report            text not null,
-  params            jsonb not null,
-  format            text not null check (format in ('pdf','xlsx')),
-  include_contacts  boolean not null default false,
+CREATE TABLE sys.exports (
+  id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  requested_by      uuid NOT NULL REFERENCES public.staff(id) ON DELETE CASCADE,
+  report            text NOT NULL,
+  params            jsonb NOT NULL,
+  format            text NOT NULL CHECK (format IN ('pdf','xlsx')),
+  include_contacts  boolean NOT NULL DEFAULT false,
   reason            text,
-  status            public.export_status not null default 'queued',
+  status            public.export_status NOT NULL DEFAULT 'queued',
   file_path         text,
-  created_at        timestamptz not null default now(),
+  created_at        timestamptz NOT NULL DEFAULT now(),
   finished_at       timestamptz,
-  check (not include_contacts or reason is not null)
+  CHECK (NOT include_contacts OR reason IS NOT NULL)
 );
 
-
-create table public.idempotency_keys (                         -- tulis offline & anti kirim-ganda
-  key            text not null,
-  subject_id     uuid not null,
-  method         text not null,
-  path           text not null,
-  request_hash   text not null,
+CREATE TABLE sys.idempotency_keys (
+  key            text NOT NULL,
+  subject_id     uuid NOT NULL,
+  method         text NOT NULL,
+  path           text NOT NULL,
+  request_hash   text NOT NULL,
   status_code    int,
   response_body  jsonb,
-  created_at     timestamptz not null default now(),
-  primary key (subject_id, key)
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (subject_id, key)
 );
 
-create table public.referrals (
-  id                   uuid primary key default gen_random_uuid(),
-  referrer_patient_id  uuid not null references public.patients(id),
-  referee_patient_id   uuid not null unique references public.patients(id),
-  status               text not null default 'pending' check (status in ('pending','rewarded','void')),
+CREATE TABLE sys.referrals (
+  id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  referrer_patient_id  uuid NOT NULL REFERENCES public.patients(id) ON DELETE CASCADE,
+  referee_patient_id   uuid NOT NULL UNIQUE REFERENCES public.patients(id) ON DELETE CASCADE,
+  status               text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','rewarded','void')),
   rewarded_at          timestamptz,
-  created_at           timestamptz not null default now(),
-  check (referrer_patient_id <> referee_patient_id)
+  created_at           timestamptz NOT NULL DEFAULT now(),
+  CHECK (referrer_patient_id <> referee_patient_id)
 );
 
--- ---------------------------------------------------------------------
--- TRIGGER updated_at/version
--- ---------------------------------------------------------------------
-do $$
-declare t text;
-begin
-  foreach t in array array['branches','staff','patients','services','packages','sessions','session_records','invoices'] loop
-    execute format('create trigger %I_touch before update on public.%I for each row execute function public.touch_row()', t, t);
-  end loop;
-end $$;
+-- View pendukung di schema `sys`
+CREATE VIEW sys.v_points_balance AS
+  SELECT patient_id, coalesce(sum(delta),0)::int AS balance
+  FROM sys.points_ledger
+  WHERE expires_at IS NULL OR expires_at > now() OR delta < 0
+  GROUP BY patient_id;
 
--- payments: updated_at saja (tanpa version)
-create or replace function public.touch_updated_at() returns trigger language plpgsql as $$
-begin new.updated_at := now(); return new; end $$;
-create trigger payments_touch before update on public.payments for each row execute function public.touch_updated_at();
+CREATE VIEW sys.v_patient_last_visit AS
+  SELECT patient_id, max(scheduled_start) AS last_visit_at
+  FROM public.sessions WHERE status = 'completed'
+  GROUP BY patient_id;
 
--- ---------------------------------------------------------------------
--- VIEW bantu
--- ---------------------------------------------------------------------
-create view public.v_points_balance as
-  select patient_id, coalesce(sum(delta),0)::int as balance
-  from public.points_ledger
-  where expires_at is null or expires_at > now() or delta < 0
-  group by patient_id;
+-- Trigger updated_at & version
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['branches','staff','patients','services','sessions','session_records','invoices'] LOOP
+    EXECUTE format('CREATE TRIGGER %I_touch BEFORE UPDATE ON public.%I FOR EACH ROW EXECUTE FUNCTION public.touch_row()', t, t);
+  END LOOP;
+END $$;
 
-create view public.v_patient_last_visit as
-  select patient_id, max(scheduled_start) as last_visit_at
-  from public.sessions where status = 'completed'
-  group by patient_id;
+CREATE TRIGGER packages_touch BEFORE UPDATE ON sys.packages FOR EACH ROW EXECUTE FUNCTION public.touch_row();
+CREATE TRIGGER payments_touch BEFORE UPDATE ON public.payments FOR EACH ROW EXECUTE FUNCTION public.touch_updated_at();
 
--- 010 · Deteksi refresh token dipakai ulang (backend-spec §4): hash sebelum rotasi terakhir disimpan;
--- bila token lama itu muncul lagi, semua sesi subjek dicabut.
-alter table public.auth_sessions add column if not exists previous_refresh_hash text;
-create index if not exists auth_sessions_previous_refresh_hash_idx on public.auth_sessions (previous_refresh_hash)
-  where previous_refresh_hash is not null;
+
+-- ============================================================================
+-- BAGIAN 3: SEED DATA MASTER AWAL (CABANG, RUANG, LAYANAN, STAF, KONFIGURASI)
+-- ============================================================================
+
+-- 1. Konfigurasi Global (app_config)
+INSERT INTO public.app_config (key, value) VALUES
+  ('min_app_version', '{"staff":"1.0.0","patient":"1.0.0"}'::jsonb),
+  ('maintenance', '{"active":false,"message":null,"until":null}'::jsonb),
+  ('discount_approval_threshold', '{"percent":20,"amount":100000}'::jsonb),
+  ('refund_approval_threshold', '{"amount":200000}'::jsonb),
+  ('allow_partial_payment', 'false'::jsonb),
+  ('points_rules', '{"earn_per_rupiah":10000,"point_value":100,"max_redeem_percent":50,"expiry_days":365}'::jsonb),
+  ('booking_rules', '{"max_active_per_patient":3,"auto_accept":true,"reschedule_deadline":"18:00 H-1","dp_required":false,"dp_timeout_min":30}'::jsonb),
+  ('qris_expiry_min', '15'::jsonb),
+  ('late_threshold_min', '15'::jsonb),
+  ('session_edit_window_hours', '24'::jsonb),
+  ('notification_retention_days', '90'::jsonb),
+  ('policy_version', '"2026-10"'::jsonb)
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+
+-- 2. Area Tubuh (body_areas)
+INSERT INTO public.body_areas (code, name, sort_order) VALUES
+  ('abs', 'Perut', 0),
+  ('adductors', 'Paha dalam', 10),
+  ('ankles', 'Pergelangan kaki', 20),
+  ('biceps', 'Lengan atas depan (biseps)', 30),
+  ('calves', 'Betis', 40),
+  ('chest', 'Dada', 50),
+  ('deltoids', 'Bahu', 60),
+  ('feet', 'Telapak kaki', 70),
+  ('forearm', 'Lengan bawah', 80),
+  ('gluteal', 'Bokong', 90),
+  ('hamstring', 'Paha belakang', 100),
+  ('hands', 'Tangan', 110),
+  ('head', 'Kepala', 120),
+  ('knees', 'Lutut', 130),
+  ('lower-back', 'Punggung bawah (lumbal)', 140),
+  ('neck', 'Leher', 150),
+  ('obliques', 'Perut samping', 160),
+  ('quadriceps', 'Paha depan', 170),
+  ('tibialis', 'Tulang kering', 180),
+  ('trapezius', 'Trapezius (bahu–leher)', 190),
+  ('triceps', 'Lengan atas belakang (triseps)', 200),
+  ('upper-back', 'Punggung atas', 210)
+ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name;
+
+-- 3. Cabang Klinik (branches) & Ruangan (rooms)
+INSERT INTO public.branches (id, code, name, address, lat, lng, timezone, opening_hours, checkin_radius_m, transport_rate_per_km, is_active) VALUES
+  ('5b9a6393-c3a9-4214-bcfe-8525c119ee46', 'MAL', 'One Lotus Malang', 'Malang 65158, Jawa Timur', -7.9666, 112.6326, 'Asia/Jakarta',
+   '{"mon":[["08:00","20:00"]],"tue":[["08:00","20:00"]],"wed":[["08:00","20:00"]],"thu":[["08:00","20:00"]],"fri":[["08:00","20:00"]],"sat":[["08:00","20:00"]],"sun":[["09:00","17:00"]]}'::jsonb,
+   200, 0, true)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.rooms (branch_id, name, capacity, is_active) VALUES
+  ('5b9a6393-c3a9-4214-bcfe-8525c119ee46', 'Ruang Terapi 1', 4, true)
+ON CONFLICT (branch_id, name) DO NOTHING;
+
+-- 4. Katalog Layanan (services) & Pemetaan Cabang (service_branches)
+INSERT INTO public.services (id, name, duration_min, price, home_visit_allowed, is_active) VALUES
+  ('1ad27f20-7ecb-49d1-a146-9d3204c3e22e', 'Adjustment Therapy', 60, 250000, false, true),
+  ('5dc38d6b-eb10-4afd-bd06-bc73e640611e', 'Akupuntur', 60, 150000, false, true),
+  ('88bcdee4-146d-4eeb-acf2-c4324ebc7529', 'Masase Cedera Berat', 60, 300000, false, true),
+  ('da17f6e7-1c8a-4db6-8f01-d1bea499be6f', 'Masase Cedera Ringan', 60, 150000, false, true),
+  ('48b26fc3-d200-402b-9d61-f38062fac2f1', 'Sport Massage 45 menit', 45, 125000, false, true),
+  ('af5aaeea-6fe2-4e81-8d52-7a35b0bb8ee1', 'Sport Massage 60 menit', 60, 150000, false, true),
+  ('3ce5dbef-be1f-4244-a43a-892b21a8ba01', 'Sport Massage 90 menit', 90, 200000, false, true)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.service_branches (service_id, branch_id) VALUES
+  ('1ad27f20-7ecb-49d1-a146-9d3204c3e22e', '5b9a6393-c3a9-4214-bcfe-8525c119ee46'),
+  ('5dc38d6b-eb10-4afd-bd06-bc73e640611e', '5b9a6393-c3a9-4214-bcfe-8525c119ee46'),
+  ('88bcdee4-146d-4eeb-acf2-c4324ebc7529', '5b9a6393-c3a9-4214-bcfe-8525c119ee46'),
+  ('da17f6e7-1c8a-4db6-8f01-d1bea499be6f', '5b9a6393-c3a9-4214-bcfe-8525c119ee46'),
+  ('48b26fc3-d200-402b-9d61-f38062fac2f1', '5b9a6393-c3a9-4214-bcfe-8525c119ee46'),
+  ('af5aaeea-6fe2-4e81-8d52-7a35b0bb8ee1', '5b9a6393-c3a9-4214-bcfe-8525c119ee46'),
+  ('3ce5dbef-be1f-4244-a43a-892b21a8ba01', '5b9a6393-c3a9-4214-bcfe-8525c119ee46')
+ON CONFLICT DO NOTHING;
+
+-- 5. Akun Staf Demo (staff & staff_roles)
+INSERT INTO public.staff (id, name, username, password_hash, must_change_password, status) VALUES
+  ('42fbe96e-a601-457d-adf2-cc948160b219', 'Demo Owner', 'demo.owner', '$argon2id$v=19$m=65536,t=1,p=2$1IzYFtw7XdHk6yEUK5K+Dw$OF0T18Fhd41eLe0+tfI2j3gDk4epP0iG/5AI/nY1kls', false, 'active'),
+  ('6ac1b8a0-0043-4c1b-b063-4f2c8a5382f7', 'Demo Kasir', 'demo.kasir', '$argon2id$v=19$m=65536,t=1,p=2$iTa46PfqLstpoZCzp3zTgw$9ciL+iEg72Vll8+j67egqrqehoHARuoVEY0uP3BTFFE', false, 'active'),
+  ('849f5266-023e-413b-a081-e801433b3c7a', 'Demo Terapis', 'demo.terapis', '$argon2id$v=19$m=65536,t=1,p=2$0Lue3uHvPLuslf99NdtUwQ$ifhRFa7ebBj6naTea7N0WvXsiaqetnzWzqzeYngvvw8', false, 'active'),
+  ('dc7967dd-dece-4d71-a67f-63d945e5b407', 'Demo Terapis Dua', 'demo.terapis2', '$2a$10$QmTs3/XWOz1VCaLFRoYcA.ICfvWmKjVDpoiEGCC04RSSa7LjvzUG2', false, 'active'),
+  ('7c06d5d3-c6a3-415c-b7b5-9cf258fa1c0d', 'Demo Semua Peran', 'demo.semua', '$argon2id$v=19$m=65536,t=1,p=2$dU5WlUR26e44vc9scXVftQ$WAEIyM0QONV40q6eIoqtjG/T5bfkcncCMLg6lqJOdpM', false, 'active')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.staff_roles (staff_id, branch_id, role) VALUES
+  ('42fbe96e-a601-457d-adf2-cc948160b219', '5b9a6393-c3a9-4214-bcfe-8525c119ee46', 'owner'),
+  ('6ac1b8a0-0043-4c1b-b063-4f2c8a5382f7', '5b9a6393-c3a9-4214-bcfe-8525c119ee46', 'cashier'),
+  ('849f5266-023e-413b-a081-e801433b3c7a', '5b9a6393-c3a9-4214-bcfe-8525c119ee46', 'therapist'),
+  ('dc7967dd-dece-4d71-a67f-63d945e5b407', '5b9a6393-c3a9-4214-bcfe-8525c119ee46', 'therapist'),
+  ('7c06d5d3-c6a3-415c-b7b5-9cf258fa1c0d', '5b9a6393-c3a9-4214-bcfe-8525c119ee46', 'owner'),
+  ('7c06d5d3-c6a3-415c-b7b5-9cf258fa1c0d', '5b9a6393-c3a9-4214-bcfe-8525c119ee46', 'cashier'),
+  ('7c06d5d3-c6a3-415c-b7b5-9cf258fa1c0d', '5b9a6393-c3a9-4214-bcfe-8525c119ee46', 'therapist')
+ON CONFLICT DO NOTHING;
