@@ -1,8 +1,8 @@
 {
   "info": {
     "_postman_id": "967cf821-6765-592b-9ef6-f2b23ea4d97a",
-    "name": "One Lotus API v1",
-    "description": "Dibuat otomatis dari docs/openapi.yaml oleh tools/postman.py.\n\nMulai: 'Sistem & autentikasi' → POST /v1/auth/staff/login (username/password dari variabel) — token staf tersimpan otomatis.\nPasien: POST /v1/auth/patient/login (patientPhone + patientPassword). Belum punya akun: POST /v1/auth/patient/otp (purpose=register) lalu /v1/auth/patient/register (kode OTP dari WA + password) — token pasien tersimpan otomatis.\nRequest POST pembuat data menyimpan id ke variabel (patientId, invoiceId, …). Idempotency-Key diisi {{$guid}} otomatis.",
+    "name": "One Lotus API v1 (All 173+ Endpoints + Dupay PG)",
+    "description": "Koleksi lengkap 173+ endpoint One Lotus Mobile Backend.\n\n1. Pilih Environment: 'One Lotus — Lokal (localhost:8081)' atau 'One Lotus — Production Render'.\n2. Login Staf: 'Sistem & autentikasi' → POST /v1/auth/staff/login (otomatis mengisi {{staffToken}}).\n3. Login Pasien: 'Sistem & autentikasi' → POST /v1/auth/patient/login (otomatis mengisi {{patientToken}}).\n4. Flow Booking & Bayar Instan (Dupay PG):\n   - Jalankan 'Aplikasi pasien' → POST /v1/patient/bookings (otomatis menyimpan {{bookingId}}, {{sessionId}}, dan {{invoiceId}}).\n   - Jalankan 'Aplikasi pasien' → POST /v1/patient/invoices/:id/pay (otomatis menembak Dupay /v1/charge dan menyimpan {{paymentId}} & {{dupayTransactionId}}).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -555,6 +555,7 @@
                 "exec": [
                   "const j = pm.response.json ? (()=>{try{return pm.response.json()}catch(e){return {}}})() : {};",
                   "const d = j.data || {};",
+                  "if (d.verification_token) { pm.collectionVariables.set('verificationToken', d.verification_token); if (pm.environment.name) pm.environment.set('verificationToken', d.verification_token); }",
                   "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
                 ]
               }
@@ -599,7 +600,7 @@
             "description": "Daftar akun pasien: token verifikasi (purpose=register) + buat password → token + status penautan data\n\n**Peran:** publik · **Layar:** PS-02 · **Fase:** 3",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"phone\": \"{{patientPhone}}\",\n  \"verification_token\": \"teks\",\n  \"password\": \"{{patientPassword}}\",\n  \"device_id\": \"{{deviceId}}\",\n  \"platform\": \"android\"\n}",
+              "raw": "{\n  \"phone\": \"{{patientPhone}}\",\n  \"verification_token\": \"{{verificationToken}}\",\n  \"password\": \"{{patientPassword}}\",\n  \"device_id\": \"{{deviceId}}\",\n  \"platform\": \"android\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -10858,6 +10859,8 @@
                 "exec": [
                   "const j = pm.response.json ? (()=>{try{return pm.response.json()}catch(e){return {}}})() : {};",
                   "const d = j.data || {};",
+                  "if (Array.isArray(d.services) && d.services.length) { pm.collectionVariables.set('serviceId', d.services[0].id); if (pm.environment.name) pm.environment.set('serviceId', d.services[0].id); }",
+                  "if (Array.isArray(d.packages) && d.packages.length) { pm.collectionVariables.set('packageId', d.packages[0].id); if (pm.environment.name) pm.environment.set('packageId', d.packages[0].id); }",
                   "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
                 ]
               }
@@ -10912,7 +10915,7 @@
             "description": "Booking (maks n aktif)\n\n**Peran:** pasien · **Layar:** PS-08 · **Fase:** 3",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"service_id\": \"{{serviceId}}\",\n  \"branch_id\": \"{{branchId}}\",\n  \"location_type\": \"clinic\",\n  \"start\": \"2026-10-21T03:00:00Z\"\n}",
+              "raw": "{\n  \"branch_id\": \"{{branchId}}\",\n  \"service_id\": \"{{serviceId}}\",\n  \"location_type\": \"clinic\",\n  \"start\": \"2026-11-12T02:00:00Z\",\n  \"note\": \"Keluhan: Nyeri punggung bawah · sejak 2 minggu · penyebab: kerja / posisi duduk\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -10928,7 +10931,9 @@
                 "exec": [
                   "const j = pm.response.json ? (()=>{try{return pm.response.json()}catch(e){return {}}})() : {};",
                   "const d = j.data || {};",
-                  "const obj = d.booking || d.invoice || d; if (obj && obj.id) pm.collectionVariables.set('bookingId', obj.id);",
+                  "if (d.booking && d.booking.id) { pm.collectionVariables.set('bookingId', d.booking.id); if (pm.environment.name) pm.environment.set('bookingId', d.booking.id); }",
+                  "if (d.booking && d.booking.session_id) { pm.collectionVariables.set('sessionId', d.booking.session_id); if (pm.environment.name) pm.environment.set('sessionId', d.booking.session_id); }",
+                  "if (d.dp_invoice && d.dp_invoice.id) { pm.collectionVariables.set('invoiceId', d.dp_invoice.id); if (pm.environment.name) pm.environment.set('invoiceId', d.dp_invoice.id); }",
                   "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
                 ]
               }
@@ -11515,6 +11520,9 @@
                 "exec": [
                   "const j = pm.response.json ? (()=>{try{return pm.response.json()}catch(e){return {}}})() : {};",
                   "const d = j.data || {};",
+                  "if (d.payment && d.payment.id) { pm.collectionVariables.set('paymentId', d.payment.id); if (pm.environment.name) pm.environment.set('paymentId', d.payment.id); }",
+                  "if (d.payment && d.payment.gateway_ref) { pm.collectionVariables.set('dupayTransactionId', d.payment.gateway_ref); if (pm.environment.name) pm.environment.set('dupayTransactionId', d.payment.gateway_ref); }",
+                  "if (d.invoice && d.invoice.id) { pm.collectionVariables.set('invoiceId', d.invoice.id); if (pm.environment.name) pm.environment.set('invoiceId', d.invoice.id); }",
                   "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
                 ]
               }
@@ -11952,9 +11960,81 @@
       ]
     },
     {
-      "name": "Tambahan (di luar spec)",
+      "name": "Tambahan & Dupay Webhook",
       "description": "Rute chi biasa yang tidak ada di openapi.yaml — lihat docs/rewrite-progress.md.",
       "item": [
+        {
+          "name": "POST /v1/webhooks/payments/dupay — Simulasi Callback Lunas dari Dupay",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-App-Version",
+                "value": "{{appVersion}}"
+              },
+              {
+                "key": "X-Device-Id",
+                "value": "{{deviceId}}"
+              },
+              {
+                "key": "X-Dupay-Signature",
+                "value": "{{dupayWebhookSig}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/webhooks/payments/dupay",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "webhooks",
+                "payments",
+                "dupay"
+              ]
+            },
+            "description": "Simulasi webhook pembayaran SUCCESS dari Dupay Orchestrator. Pre-request script otomatis menghitung X-Dupay-Signature dari dupaySecretKey.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{dupayTransactionId}}\",\n  \"order_id\": \"{{dupayTransactionId}}\",\n  \"amount\": 350000,\n  \"status\": \"SUCCESS\",\n  \"payment_method\": \"qris\",\n  \"timestamp\": 1762750000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.environment.get('dupaySecretKey') || pm.collectionVariables.get('dupaySecretKey') || '';",
+                  "const rawBody = pm.request.body ? pm.request.body.raw : '';",
+                  "const sig = CryptoJS.HmacSHA256(rawBody, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.variables.set('dupayWebhookSig', sig);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.expect(pm.response.code).to.eql(200));"
+                ]
+              }
+            }
+          ]
+        },
         {
           "name": "GET tagihan untuk sesi",
           "request": {
@@ -12216,7 +12296,7 @@
   "variable": [
     {
       "key": "baseUrl",
-      "value": "http://localhost:58090"
+      "value": "http://localhost:8081"
     },
     {
       "key": "appVersion",
@@ -12228,7 +12308,7 @@
     },
     {
       "key": "username",
-      "value": "demo.kasir"
+      "value": "demo.owner"
     },
     {
       "key": "password",
@@ -12240,11 +12320,11 @@
     },
     {
       "key": "patientPhone",
-      "value": ""
+      "value": "082131077460"
     },
     {
       "key": "patientPassword",
-      "value": ""
+      "value": "Sip123456"
     },
     {
       "key": "staffToken",
@@ -12264,7 +12344,7 @@
     },
     {
       "key": "branchId",
-      "value": ""
+      "value": "00000000-0000-0000-0001-000000000001"
     },
     {
       "key": "etag",
@@ -12328,7 +12408,7 @@
     },
     {
       "key": "packageId",
-      "value": ""
+      "value": "00000000-0000-0000-0004-000000000001"
     },
     {
       "key": "patientId",
@@ -12352,11 +12432,11 @@
     },
     {
       "key": "roomId",
-      "value": ""
+      "value": "00000000-0000-0000-0001-000000000101"
     },
     {
       "key": "serviceId",
-      "value": ""
+      "value": "00000000-0000-0000-0003-000000000001"
     },
     {
       "key": "sessionId",
@@ -12376,7 +12456,7 @@
     },
     {
       "key": "therapistId",
-      "value": ""
+      "value": "00000000-0000-0000-0002-000000000003"
     },
     {
       "key": "uploadId",
@@ -12385,6 +12465,26 @@
     {
       "key": "voucherId",
       "value": ""
+    },
+    {
+      "key": "verificationToken",
+      "value": ""
+    },
+    {
+      "key": "dupayTransactionId",
+      "value": ""
+    },
+    {
+      "key": "dupayBaseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "dupayApiKey",
+      "value": "pk_a02fe1ea-8f01-4b38-80a4-1cd6be4164b0"
+    },
+    {
+      "key": "dupaySecretKey",
+      "value": "sk_cbadd7ba-d5dc-4f00-a21c-bc5d5f2d825f"
     }
   ]
 }
