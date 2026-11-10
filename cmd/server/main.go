@@ -68,6 +68,10 @@ func main() {
 	poolConfig.MaxConns = 10
 	poolConfig.MaxConnLifetime = 30 * time.Minute
 	poolConfig.HealthCheckPeriod = 30 * time.Second
+	if poolConfig.ConnConfig.RuntimeParams == nil {
+		poolConfig.ConnConfig.RuntimeParams = map[string]string{}
+	}
+	poolConfig.ConnConfig.RuntimeParams["search_path"] = "public,sys,extensions"
 
 	if strings.Contains(cfg.DatabaseURL, ":6543") {
 		poolConfig.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
