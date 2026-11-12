@@ -53,6 +53,23 @@ const (
 	StatusRefund  = "REFUND"
 )
 
+// ReportedAmount membaca nominal yang dilaporkan gateway dari raw response Status
+// (Dupay: field "amount" transaksi; Tripay detail: "amount" = total dibayar pelanggan).
+// ok=false kalau nominal nggak ada di response.
+func ReportedAmount(raw json.RawMessage) (amount int64, ok bool) {
+	var d struct {
+		Amount *json.Number `json:"amount"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &d) != nil || d.Amount == nil {
+		return 0, false
+	}
+	f, err := d.Amount.Float64()
+	if err != nil {
+		return 0, false
+	}
+	return int64(f + 0.5), true
+}
+
 type PaymentGateway interface {
 	Enabled() bool
 	Create(ctx context.Context, r CreateRequest) (*CreateResult, error)

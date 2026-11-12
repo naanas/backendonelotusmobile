@@ -149,6 +149,8 @@ func (d *Dupay) Create(ctx context.Context, r CreateRequest) (*CreateResult, err
 		"amount":         r.Amount,
 		"currency":       "IDR",
 		"payment_method": methodCode,
+		// Batas bayar diteruskan ke PG supaya QR/VA nggak bisa dibayar setelah kedaluwarsa di OneLotus.
+		"expired_at": expiredAt(r.Expires),
 	}, r.MerchantRef)
 	if err != nil {
 		return nil, err
@@ -225,6 +227,13 @@ func (d *Dupay) Create(ctx context.Context, r CreateRequest) (*CreateResult, err
 		out.ExpiresAt = time.Unix(pgExtra.Data.ExpiredTime, 0).UTC()
 	}
 	return out, nil
+}
+
+func expiredAt(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
 }
 
 func mapDupayStatus(st string) string {

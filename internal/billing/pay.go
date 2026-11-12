@@ -681,7 +681,7 @@ func (s *Service) HandleTripay(ctx context.Context, body []byte, signature, even
 }
 
 func (s *Service) syncGateway(ctx context.Context, reference string) error {
-	status, _, err := s.gw.Status(ctx, reference)
+	status, raw, err := s.gw.Status(ctx, reference)
 	if err != nil {
 		return err
 	}
@@ -694,6 +694,29 @@ func (s *Service) syncGateway(ctx context.Context, reference string) error {
 		}
 		if err != nil {
 			return err
+		}
+		if status == gateway.StatusPaid {
+			// Nominal di gateway wajib >= nominal pembayaran (fee pelanggan boleh menambah).
+			if got, ok := gateway.ReportedAmount(raw); ok && got < pay.Amount {
+				slog.Error("nominal gateway kurang dari tagihan", "payment", pay.ID, "reference", reference, "gateway_amount", got, "amount", pay.Amount)
+				if err := s.alertCashiers(ctx, q, pay.InvoiceID, "payment.amount_mismatch", "Nominal pembayaran tidak sesuai",
+					fmt.Sprintf("Gateway melaporkan Rp%d, seharusnya Rp%d. Cek manual.", got, pay.Amount)); err != nil {
+					return err
+				}
+				if pay.Status == db.PaymentStatusPending {
+					reason := fmt.Sprintf("nominal gateway %d < %d", got, pay.Amount)
+					if err := s.endPayment(ctx, q, pay.ID, db.PaymentStatusFailed, &reason); err != nil {
+						return err
+					}
+				}
+				return app.Audit(ctx, q, app.AuditEntry{Action: "gateway_amount_mismatch", ObjectType: "payment", ObjectID: pay.ID.String(),
+					ActorType: "system", Meta: map[string]any{"reference": reference, "gateway_amount": got, "amount": pay.Amount}})
+			}
+			// Uang masuk untuk pembayaran yang sudah kedaluwarsa/dibatalkan (QR lama, "Ganti metode"):
+			// jangan diabaikan — catat sebagai lunas bila tagihan masih kurang, kalau tidak tandai perlu refund.
+			if pay.Status == db.PaymentStatusExpired || pay.Status == db.PaymentStatusCancelled || pay.Status == db.PaymentStatusFailed {
+				return s.latePaid(ctx, q, pay.ID, pay.InvoiceID, pay.Amount, reference)
+			}
 		}
 		if pay.Status != db.PaymentStatusPending {
 			return nil // idempoten
@@ -717,6 +740,50 @@ func (s *Service) syncGateway(ctx context.Context, reference string) error {
 		return app.Audit(ctx, q, app.AuditEntry{Action: "gateway_status", ObjectType: "payment", ObjectID: pay.ID.String(),
 			ActorType: "system", Meta: map[string]any{"status": status, "reference": reference}})
 	})
+}
+
+// latePaid: gateway bilang LUNAS untuk pembayaran yang sudah berakhir di sisi kita.
+func (s *Service) latePaid(ctx context.Context, q *db.Queries, payID, invoiceID uuid.UUID, amount int64, reference string) error {
+	// Kunci & cek ulang: callback ganda yang datang bersamaan tidak boleh memproses dua kali.
+	pay, err := q.GetPaymentForUpdate(ctx, payID)
+	if err != nil {
+		return err
+	}
+	if pay.Status != db.PaymentStatusExpired && pay.Status != db.PaymentStatusCancelled && pay.Status != db.PaymentStatusFailed {
+		return nil
+	}
+	inv, err := q.GetInvoiceForUpdate(ctx, invoiceID)
+	if err != nil {
+		return err
+	}
+	if inv.Status != db.InvoiceStatusPaid && inv.Total-inv.PaidAmount >= amount {
+		if err := s.succeed(ctx, q, payID); err != nil {
+			return err
+		}
+		return app.Audit(ctx, q, app.AuditEntry{Action: "gateway_late_paid", ObjectType: "payment", ObjectID: payID.String(),
+			ActorType: "system", PatientID: &inv.PatientID, BranchID: &inv.BranchID, Meta: map[string]any{"reference": reference}})
+	}
+	slog.Error("uang masuk untuk tagihan yang sudah lunas, perlu refund", "payment", payID, "invoice", invoiceID, "reference", reference)
+	if err := s.alertCashiers(ctx, q, invoiceID, "payment.refund_needed", "Pembayaran ganda — perlu refund",
+		fmt.Sprintf("Pasien membayar Rp%d lewat gateway (ref %s) padahal tagihan sudah lunas/berubah. Proses refund.", amount, reference)); err != nil {
+		return err
+	}
+	return app.Audit(ctx, q, app.AuditEntry{Action: "gateway_refund_needed", ObjectType: "payment", ObjectID: payID.String(),
+		ActorType: "system", PatientID: &inv.PatientID, BranchID: &inv.BranchID, Meta: map[string]any{"reference": reference, "amount": amount}})
+}
+
+func (s *Service) alertCashiers(ctx context.Context, q *db.Queries, invoiceID uuid.UUID, typ, title, body string) error {
+	inv, err := q.GetInvoice(ctx, invoiceID)
+	if err != nil {
+		return err
+	}
+	cashiers, err := q.StaffIDsWithRole(ctx, db.StaffIDsWithRoleParams{Role: db.StaffRoleCashier, BranchID: &inv.BranchID})
+	if err != nil {
+		return err
+	}
+	owners, _ := q.StaffIDsWithRole(ctx, db.StaffIDsWithRoleParams{Role: db.StaffRoleOwner, BranchID: &inv.BranchID})
+	return notifyStaff(ctx, q, append(cashiers, owners...), typ, title, deref(inv.Number)+": "+body,
+		"onelotus://invoices/"+inv.ID.String(), map[string]any{"invoice_id": inv.ID})
 }
 
 // ExpirePayments (job tiap menit): QR/VA lewat waktu → expired, tagihan kembali belum bayar.
