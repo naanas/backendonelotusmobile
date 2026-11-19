@@ -115,6 +115,14 @@ type Decision struct {
 }
 
 func (s *Service) message(ctx context.Context, q *db.Queries, b db.Booking, key string, vars map[string]any) error {
+	if b.PatientID != nil {
+		if m, ok := bookingNotice(key, vars); ok {
+			m.Data = map[string]any{"booking_id": b.ID}
+			if err := notify.ToPatient(ctx, q, *b.PatientID, m); err != nil {
+				return err
+			}
+		}
+	}
 	var to string
 	if b.PatientID != nil {
 		if pt, err := q.GetPatient(ctx, *b.PatientID); err == nil && pt.Phone != nil {
@@ -137,6 +145,25 @@ func (s *Service) message(ctx context.Context, q *db.Queries, b db.Booking, key 
 	rt := "booking"
 	return q.QueueMessage(ctx, db.QueueMessageParams{Channel: db.ChannelWhatsapp, Recipient: to, TemplateKey: &key, Variables: raw,
 		RelatedType: &rt, RelatedID: &b.ID})
+}
+
+// bookingNotice: isi lonceng aplikasi pasien untuk keputusan booking (sama dengan pesan WA-nya).
+func bookingNotice(key string, vars map[string]any) (notify.Message, bool) {
+	jam, _ := vars["jam"].(string)
+	switch key {
+	case "booking_accepted":
+		return notify.Message{Type: "booking.accepted", Title: "Booking dikonfirmasi",
+			Body: "Jadwal terapi Anda " + jam + " WIB sudah terkonfirmasi.", DeepLink: "onelotus://pasien/jadwal"}, true
+	case "booking_proposed":
+		return notify.Message{Type: "booking.proposed", Title: "Klinik mengusulkan jam lain",
+			Body: "Jam yang Anda pilih penuh. Usulan klinik: " + jam + " WIB. Buka untuk menerima atau memilih jam lain.",
+			DeepLink: "onelotus://pasien/jadwal"}, true
+	case "booking_rejected":
+		alasan, _ := vars["alasan"].(string)
+		return notify.Message{Type: "booking.rejected", Title: "Booking tidak dapat diterima",
+			Body: strings.TrimSpace("Maaf, booking Anda tidak dapat diterima. " + alasan), DeepLink: "onelotus://pasien/jadwal"}, true
+	}
+	return notify.Message{}, false
 }
 
 // Accept: booking → sesi `scheduled` (slot dicek & dikunci oleh modul sesi). Tamu website harus didaftarkan dulu

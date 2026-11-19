@@ -418,7 +418,11 @@ func (s *Service) afterPaid(ctx context.Context, q *db.Queries, inv db.Invoice) 
 			}
 		}
 	}
-	if _, err := s.createReceipt(ctx, q, inv, pays, earned); err != nil {
+	rc, err := s.createReceipt(ctx, q, inv, pays, earned)
+	if err != nil {
+		return err
+	}
+	if err := notifyPaid(ctx, q, inv, rc); err != nil {
 		return err
 	}
 	if s.OnPaid != nil {
@@ -469,6 +473,9 @@ func (s *Service) endPayment(ctx context.Context, q *db.Queries, payID uuid.UUID
 	if err == nil {
 		s.bus.Publish(events.Event{Type: "payment.updated", BranchID: inv.BranchID, SubjectID: &inv.PatientID,
 			Data: map[string]any{"payment_id": payID, "invoice_id": inv.ID, "status": st}})
+		if err := notifyPaymentEnded(ctx, q, inv, pay, st); err != nil {
+			return err
+		}
 		if st == db.PaymentStatusFailed {
 			cashiers, _ := q.StaffIDsWithRole(ctx, db.StaffIDsWithRoleParams{Role: db.StaffRoleCashier, BranchID: &inv.BranchID})
 			_ = notifyStaff(ctx, q, cashiers, "payment.failed", "Pembayaran gagal", deref(inv.Number)+" belum lunas.",
@@ -476,6 +483,42 @@ func (s *Service) endPayment(ctx context.Context, q *db.Queries, payID uuid.UUID
 		}
 	}
 	return nil
+}
+
+// notifyPaid: lonceng pasien saat tagihan lunas (+ paket aktif untuk tagihan paket).
+func notifyPaid(ctx context.Context, q *db.Queries, inv db.Invoice, rc db.Receipt) error {
+	m := notify.Message{Type: "payment.paid", Title: "Pembayaran berhasil",
+		Body:     fmt.Sprintf("Pembayaran %s sebesar %s sudah kami terima. Struk tersedia.", deref(inv.Number), rupiah(inv.Total)),
+		DeepLink: "onelotus://pasien/struk?id=" + rc.ID.String(), Data: map[string]any{"invoice_id": inv.ID, "receipt_id": rc.ID}}
+	if err := notify.ToPatient(ctx, q, inv.PatientID, m); err != nil {
+		return err
+	}
+	if inv.Kind != db.InvoiceKindPackage {
+		return nil
+	}
+	return notify.ToPatient(ctx, q, inv.PatientID, notify.Message{Type: "package.activated", Title: "Paket Anda sudah aktif",
+		Body: "Sisa sesi dan masa berlaku bisa dilihat di Paket & pembayaran.", DeepLink: "onelotus://pasien/paket",
+		Data: map[string]any{"invoice_id": inv.ID}})
+}
+
+// notifyPaymentEnded: lonceng pasien saat pembayaran online gagal/kedaluwarsa (hasil callback Dupay/PG atau job).
+// Dibatalkan sendiri oleh pasien ("ganti metode") tidak dikabarkan.
+func notifyPaymentEnded(ctx context.Context, q *db.Queries, inv db.Invoice, pay db.Payment, st db.PaymentStatus) error {
+	if !pay.Gateway.Valid {
+		return nil // tunai/transfer manual: ditangani kasir
+	}
+	m := notify.Message{DeepLink: "onelotus://pasien/paket", Data: map[string]any{"invoice_id": inv.ID, "payment_id": pay.ID}}
+	switch st {
+	case db.PaymentStatusFailed:
+		m.Type, m.Title = "payment.failed", "Pembayaran gagal"
+		m.Body = fmt.Sprintf("Pembayaran %s gagal dan tidak ada dana yang terpotong. Silakan bayar lagi.", deref(inv.Number))
+	case db.PaymentStatusExpired:
+		m.Type, m.Title = "payment.expired", "Batas waktu pembayaran habis"
+		m.Body = fmt.Sprintf("Kode pembayaran %s sudah kedaluwarsa. Buat pembayaran baru bila ingin melanjutkan.", deref(inv.Number))
+	default:
+		return nil
+	}
+	return notify.ToPatient(ctx, q, inv.PatientID, m)
 }
 
 // ---- status, batal, verifikasi ----

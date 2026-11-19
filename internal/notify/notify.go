@@ -37,6 +37,20 @@ var StaffTypes = []Type{
 	{"announcement", "Pengumuman", false},
 }
 
+// PatientTypes: notifikasi lonceng aplikasi pasien. Pembayaran terkunci (selalu dikirim).
+var PatientTypes = []Type{
+	{"booking.accepted", "Booking dikonfirmasi", false},
+	{"booking.proposed", "Klinik mengusulkan jam lain", false},
+	{"booking.rejected", "Booking tidak dapat diterima", false},
+	{"session.reminder", "Pengingat jadwal", false},
+	{"session.summary", "Ringkasan sesi", false},
+	{"exercise.program", "Program latihan baru", false},
+	{"payment.paid", "Pembayaran berhasil", true},
+	{"payment.failed", "Pembayaran gagal", true},
+	{"payment.expired", "Pembayaran kedaluwarsa", true},
+	{"package.activated", "Paket aktif", true},
+}
+
 type Message struct {
 	Type, Title, Body string
 	DeepLink          string
@@ -50,6 +64,24 @@ func Staff(ctx context.Context, q *db.Queries, ids []uuid.UUID, m Message) error
 
 func Patient(ctx context.Context, q *db.Queries, ids []uuid.UUID, m Message) error {
 	return send(ctx, q, db.SubjectTypePatient, ids, m)
+}
+
+// ToPatient: kirim ke akun aplikasi milik pasien (tanpa akun → dilewati, bukan error).
+func ToPatient(ctx context.Context, q *db.Queries, patientID uuid.UUID, m Message) error {
+	ids, err := q.PatientAccountIDs(ctx, patientID)
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	return Patient(ctx, q, ids, m)
+}
+
+// ToSessionPatient: seperti [ToPatient], pasien dicari dari sesi.
+func ToSessionPatient(ctx context.Context, q *db.Queries, sessionID uuid.UUID, m Message) error {
+	ids, err := q.PatientAccountIDsBySession(ctx, sessionID)
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	return Patient(ctx, q, ids, m)
 }
 
 func send(ctx context.Context, q *db.Queries, kind db.SubjectType, ids []uuid.UUID, m Message) error {
@@ -180,6 +212,11 @@ func clock(us int64) string {
 
 // TypeLocked: jenis yang tidak bisa dimatikan.
 func TypeLocked(t string) bool {
+	for _, x := range PatientTypes {
+		if x.Key == t {
+			return x.Locked
+		}
+	}
 	for _, x := range StaffTypes {
 		if x.Key == t {
 			return x.Locked

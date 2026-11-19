@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/onelotuspt/api/internal/app"
 	"github.com/onelotuspt/api/internal/db"
+	"github.com/onelotuspt/api/internal/notify"
 	"github.com/onelotuspt/api/internal/platform/apperr"
 	"github.com/onelotuspt/api/internal/platform/principal"
 	"github.com/onelotuspt/api/internal/sessions"
@@ -454,6 +455,11 @@ func (s *Service) SendSummary(ctx context.Context, id uuid.UUID) error {
 			return err
 		}
 		if err := q.MarkSummarySent(ctx, id); err != nil {
+			return err
+		}
+		if err := notify.ToPatient(ctx, q, sess.PatientID, notify.Message{Type: "session.summary", Title: "Ringkasan sesi tersedia",
+			Body:     "Hasil terapi " + sess.ScheduledStart.In(sessions.Jakarta).Format("02/01") + " dan saran terapis sudah bisa dilihat.",
+			DeepLink: "onelotus://pasien/riwayat", Data: map[string]any{"session_id": id}}); err != nil {
 			return err
 		}
 		return app.Audit(ctx, q, app.AuditEntry{Action: "send_summary", ObjectType: "session_record", ObjectID: id.String(),

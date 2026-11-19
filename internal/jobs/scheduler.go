@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/onelotuspt/api/internal/app"
 	"github.com/onelotuspt/api/internal/db"
+	"github.com/onelotuspt/api/internal/notify"
 )
 
 var jakarta = func() *time.Location {
@@ -127,6 +129,13 @@ func Reminders(d *app.Deps, key string, offsetDays int) func(ctx context.Context
 				if err := q.QueueMessage(ctx, db.QueueMessageParams{Channel: db.ChannelWhatsapp, Recipient: *r.phone, TemplateKey: &k,
 					Variables: raw, RelatedType: &rt, RelatedID: &id}); err != nil {
 					return err
+				}
+				if offsetDays > 0 {
+					if err := notify.ToSessionPatient(ctx, q, r.id, notify.Message{Type: "session.reminder", Title: "Pengingat jadwal besok",
+						Body:     fmt.Sprintf("Terapi Anda besok %s WIB di %s.", r.start.In(jakarta).Format("15:04"), r.branch),
+						DeepLink: "onelotus://pasien/jadwal", Data: map[string]any{"session_id": r.id}}); err != nil {
+						return err
+					}
 				}
 			}
 			return nil
