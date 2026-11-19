@@ -864,6 +864,12 @@ func (s *Service) CreateBooking(ctx context.Context, in BookingInput) (db.Bookin
 			return db.Booking{}, err
 		}
 		addr = map[string]any{"text": a.Address, "lat": a.Lat, "lng": a.Lng, "landmark": a.Landmark}
+		// Di luar jangkauan cabang → tolak sekarang (bukan menunggu ditolak front desk).
+		if br, err := s.d.Q.GetBranch(ctx, in.BranchID); err == nil {
+			if _, _, inArea := sessions.TransportEstimate(br, a.Lat, a.Lng); !inArea {
+				return db.Booking{}, apperr.Field("address_id", "Alamat di luar jangkauan home visit cabang ini.")
+			}
+		}
 	}
 	// TODO(workshop): DP booking (booking_rules.dp_required) & voucher/poin di booking (§18 no. 6).
 	return s.bookings.Create(ctx, bookings.CreateInput{Source: db.BookingSourcePatientApp, BranchID: in.BranchID, PatientID: &id,

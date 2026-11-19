@@ -338,6 +338,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*View, error) {
 		}
 		var address json.RawMessage
 		var distanceKm float64
+		var transportFee int64
 		if in.LocationType == "home_visit" {
 			if !svc.HomeVisitAllowed {
 				return apperr.Field("location_type", "Layanan ini tidak tersedia untuk home visit.")
@@ -350,8 +351,9 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*View, error) {
 				return err
 			}
 			if lat, lng, ok := latLng(addr); ok {
-				distanceKm = Haversine(branch.Lat, branch.Lng, lat, lng)
-				if max, ok := numeric(branch.HomeVisitMaxKm); ok && distanceKm > max {
+				var inArea bool
+				distanceKm, transportFee, inArea = TransportEstimate(branch, lat, lng)
+				if !inArea {
 					return apperr.Field("address", "Alamat di luar jangkauan home visit cabang.")
 				}
 			}
@@ -448,8 +450,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*View, error) {
 		if in.LocationType == "home_visit" {
 			var km pgtype.Numeric
 			_ = km.Scan(strconv.FormatFloat(math.Round(distanceKm*100)/100, 'f', 2, 64))
-			fee := int64(math.Ceil(distanceKm)) * branch.TransportRatePerKm
-			if err := q.InsertHomeVisit(ctx, db.InsertHomeVisitParams{SessionID: id, DistanceKm: km, TransportFee: fee}); err != nil {
+			if err := q.InsertHomeVisit(ctx, db.InsertHomeVisitParams{SessionID: id, DistanceKm: km, TransportFee: transportFee}); err != nil {
 				return err
 			}
 		}

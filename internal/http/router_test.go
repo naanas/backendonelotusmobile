@@ -1,0 +1,37 @@
+package http
+
+import (
+	nethttp "net/http"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/onelotuspt/api/internal/app"
+)
+
+// Router terbentuk tanpa panic (rute manual tidak bentrok dengan rute hasil generate)
+// dan rute home visit manual terdaftar.
+func TestRouterHomeVisitRoutes(t *testing.T) {
+	h := NewRouter(&app.Deps{}, Services{}, nil, "", nil)
+	routes, ok := h.(chi.Routes)
+	if !ok {
+		t.Fatalf("router bukan chi.Routes: %T", h)
+	}
+	want := map[string]bool{
+		"GET /v1/patient/booking-requests":               false,
+		"GET /v1/patient/home-visit/estimate":            false,
+		"POST /v1/patient/bookings/{id}/accept-proposal": false,
+		"GET /v1/bookings/{id}/home-visit":               false,
+	}
+	_ = chi.Walk(routes, func(method, route string, _ nethttp.Handler, _ ...func(nethttp.Handler) nethttp.Handler) error {
+		if _, ok := want[method+" "+route]; ok {
+			want[method+" "+route] = true
+		}
+		return nil
+	})
+	for r, found := range want {
+		if !found {
+			t.Errorf("rute %s tidak terdaftar", r)
+		}
+	}
+}

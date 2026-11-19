@@ -126,6 +126,12 @@ func (s *Service) CheckIn(ctx context.Context, id uuid.UUID, in CheckInInput) (*
 			CheckinLng: &in.Lng, CheckinAccuracyM: &acc, CheckinDistanceM: distPtr, CheckinManualReason: reasonPtr}); err != nil {
 			return err
 		}
+		// Pasien dikabari terapis sudah sampai (lonceng + push).
+		if err := notify.ToPatient(ctx, q, ss.PatientID, notify.Message{Type: "session.arrived", Title: "Terapis sudah tiba",
+			Body: "Terapis One Lotus sudah sampai di alamat Anda.", DeepLink: "onelotus://pasien/jadwal",
+			Data: map[string]any{"session_id": id}}); err != nil {
+			return err
+		}
 		return app.Audit(ctx, q, app.AuditEntry{Action: "checkin", ObjectType: "home_visit", ObjectID: id.String(),
 			PatientID: &ss.PatientID, BranchID: &ss.BranchID, Meta: map[string]any{"distance_m": int(dist), "manual_reason": reason}})
 	})

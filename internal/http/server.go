@@ -108,6 +108,11 @@ func NewRouter(d *app.Deps, svc Services, bus *events.Bus, waSecret string, moun
 		r.Get("/v1/attachments/{id}/content", s.attachmentContent)
 		// Di luar spec: kanal bayar + logo + biaya admin dari Dupay (PS-08/PS-09).
 		r.Get("/v1/patient/payment-channels", s.patientPaymentChannels)
+		// Di luar spec: alur home visit — estimasi biaya, permintaan booking, setujui usulan jam, info untuk front desk.
+		r.Get("/v1/patient/home-visit/estimate", s.patientHomeVisitEstimate)
+		r.Get("/v1/patient/booking-requests", s.patientBookingRequests)
+		r.Post("/v1/patient/bookings/{id}/accept-proposal", s.patientAcceptProposal)
+		r.Get("/v1/bookings/{id}/home-visit", s.bookingHomeVisit)
 		// Webhook Dupay Orchestrator
 		r.Post("/v1/webhooks/payments/dupay", s.webhookDupay)
 	})

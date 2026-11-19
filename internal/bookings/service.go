@@ -156,7 +156,7 @@ func bookingNotice(key string, vars map[string]any) (notify.Message, bool) {
 			Body: "Jadwal terapi Anda " + jam + " WIB sudah terkonfirmasi.", DeepLink: "onelotus://pasien/jadwal"}, true
 	case "booking_proposed":
 		return notify.Message{Type: "booking.proposed", Title: "Klinik mengusulkan jam lain",
-			Body: "Jam yang Anda pilih penuh. Usulan klinik: " + jam + " WIB. Buka untuk menerima atau memilih jam lain.",
+			Body:     "Jam yang Anda pilih penuh. Usulan klinik: " + jam + " WIB. Buka untuk menerima atau memilih jam lain.",
 			DeepLink: "onelotus://pasien/jadwal"}, true
 	case "booking_rejected":
 		alasan, _ := vars["alasan"].(string)
@@ -245,6 +245,63 @@ func (s *Service) Accept(ctx context.Context, id uuid.UUID, in Decision) (Item, 
 		return Item{}, err
 	}
 	return s.get(ctx, id)
+}
+
+// AcceptProposal: pasien menyetujui jam usulan klinik → langsung jadi sesi (tanpa menunggu front desk lagi).
+// Slot dicek ulang; bila sudah terisi, pasien diminta memilih jam lain.
+func (s *Service) AcceptProposal(ctx context.Context, id, patientID uuid.UUID) error {
+	var b db.Booking
+	if err := s.d.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error {
+		var err error
+		b, err = q.GetBookingForUpdate(ctx, id)
+		return err
+	}); app.IsNoRows(err) || (err == nil && (b.PatientID == nil || *b.PatientID != patientID)) {
+		return apperr.NotFound("Jadwal tidak ditemukan.")
+	} else if err != nil {
+		return err
+	}
+	if b.Status != db.BookingStatusProposed || b.ProposedStart == nil {
+		return apperr.Conflict("invalid_transition", "Usulan jam ini sudah tidak berlaku.")
+	}
+	if !b.ProposedStart.After(s.d.Now()) {
+		return apperr.Conflict("invalid_transition", "Jam usulan sudah lewat. Pilih jam lain.")
+	}
+	var addr map[string]any
+	_ = json.Unmarshal(b.Address, &addr)
+	v, err := s.sessions.Create(ctx, sessions.CreateInput{BranchID: &b.BranchID, AutoConfirm: true, PatientID: patientID,
+		ServiceID: b.ServiceID, TherapistID: b.PreferredStaffID, AnyTherapist: b.PreferredStaffID == nil,
+		LocationType: string(b.LocationType), Address: addr, Start: *b.ProposedStart, Note: b.Note})
+	if err != nil {
+		return err // slot terisi → 409 slot_unavailable "Jam ini sudah terisi. Pilih jam lain."
+	}
+	return s.d.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error {
+		cur, err := q.GetBookingForUpdate(ctx, id)
+		if err != nil {
+			return err
+		}
+		if cur.Status != db.BookingStatusProposed {
+			return apperr.Conflict("invalid_transition", "Usulan jam ini sudah tidak berlaku.")
+		}
+		if err := q.SetSessionBooking(ctx, db.SetSessionBookingParams{ID: v.Session.ID, BookingID: &id}); err != nil {
+			return err
+		}
+		if _, err := q.SetBookingStatus(ctx, db.SetBookingStatusParams{ID: id, Status: db.BookingStatusAccepted, SessionID: &v.Session.ID,
+			ProposedStart: cur.ProposedStart}); err != nil {
+			return err
+		}
+		cashiers, err := q.StaffIDsWithRole(ctx, db.StaffIDsWithRoleParams{Role: db.StaffRoleCashier, BranchID: &b.BranchID})
+		if err != nil {
+			return err
+		}
+		when := b.ProposedStart.In(sessions.Jakarta).Format("02/01 15:04")
+		if err := notify.Staff(ctx, q, cashiers, notify.Message{Type: "booking.new", Title: "Pasien menerima jam usulan",
+			Body: "Jadwal " + when + " WIB terkonfirmasi.", DeepLink: "onelotus://sessions/" + v.Session.ID.String(),
+			Data: map[string]any{"booking_id": id, "session_id": v.Session.ID}}); err != nil {
+			return err
+		}
+		return app.Audit(ctx, q, app.AuditEntry{Action: "accept_proposal", ObjectType: "booking", ObjectID: id.String(), BranchID: &b.BranchID,
+			PatientID: b.PatientID, Meta: map[string]any{"session_id": v.Session.ID}})
+	})
 }
 
 func (s *Service) Propose(ctx context.Context, id uuid.UUID, in Decision) (Item, error) {

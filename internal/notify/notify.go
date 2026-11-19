@@ -43,6 +43,7 @@ var PatientTypes = []Type{
 	{"booking.proposed", "Klinik mengusulkan jam lain", false},
 	{"booking.rejected", "Booking tidak dapat diterima", false},
 	{"session.reminder", "Pengingat jadwal", false},
+	{"session.arrived", "Terapis home visit tiba", false},
 	{"session.summary", "Ringkasan sesi", false},
 	{"exercise.program", "Program latihan baru", false},
 	{"payment.paid", "Pembayaran berhasil", true},
