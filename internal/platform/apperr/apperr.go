@@ -36,6 +36,13 @@ func New(status int, code, message string) *Error {
 	return &Error{Status: status, Code: code, Message: message}
 }
 
+// WithCause menyimpan error asal; hanya tercatat di log (status >= 500), tidak dikirim ke klien.
+func (e *Error) WithCause(err error) *Error {
+	c := *e
+	c.cause = err
+	return &c
+}
+
 // WithDetails menambah details (mis. kandidat pasien ganda, versi server saat edit_conflict).
 func (e *Error) WithDetails(kv map[string]any) *Error {
 	c := *e

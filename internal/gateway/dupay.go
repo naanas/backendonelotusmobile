@@ -21,6 +21,7 @@ import (
 type Dupay struct {
 	base, apiKey, secretKey string
 	http                    *http.Client
+	channels                channelCache
 }
 
 func NewDupay(baseURL, apiKey, secretKey string) *Dupay {
@@ -128,7 +129,13 @@ func (d *Dupay) do(ctx context.Context, method, path string, body any, idempoten
 
 	var env dupayEnvelope
 	if err := json.Unmarshal(rawBody, &env); err != nil {
-		return nil, fmt.Errorf("dupay %s (%d): response bukan JSON valid: %w", path, res.StatusCode, err)
+		// Biasanya halaman HTML dari proxy/hosting di depan Dupay (502/503 saat service mati atau sedang bangun).
+		cause := fmt.Errorf("dupay %s (%d): response bukan JSON valid: %w; body: %q", path, res.StatusCode, err, snippet(rawBody))
+		if res.StatusCode >= 500 {
+			return nil, apperr.New(http.StatusBadGateway, "payment_failed",
+				"Gateway pembayaran sedang tidak bisa dihubungi. Coba lagi sebentar lagi.").WithCause(cause)
+		}
+		return nil, cause
 	}
 
 	if res.StatusCode >= 400 {
@@ -227,6 +234,16 @@ func (d *Dupay) Create(ctx context.Context, r CreateRequest) (*CreateResult, err
 		out.ExpiresAt = time.Unix(pgExtra.Data.ExpiredTime, 0).UTC()
 	}
 	return out, nil
+}
+
+// snippet memotong body response untuk log (tanpa memenuhi log dengan halaman HTML penuh).
+func snippet(b []byte) string {
+	const max = 300
+	s := strings.TrimSpace(string(b))
+	if len(s) > max {
+		s = s[:max] + "…"
+	}
+	return s
 }
 
 func expiredAt(t time.Time) int64 {

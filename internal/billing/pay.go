@@ -280,9 +280,16 @@ func (s *Service) createGateway(ctx context.Context, q *db.Queries, inv db.Invoi
 	if pt.Phone != nil {
 		phone = *pt.Phone
 	}
+	// Biaya admin kanal dibebankan ke pasien: nominal di gateway = sisa tagihan + biaya.
+	// Pembayaran di OneLotus tetap sebesar sisa tagihan (callback menerima nominal >= itu).
+	fee := s.GatewayFee(ctx, channel, in.Amount)
+	items := []gateway.Item{{SKU: deref(inv.Number), Name: "Tagihan " + deref(inv.Number), Price: in.Amount, Qty: 1}}
+	if fee > 0 {
+		items = append(items, gateway.Item{SKU: "ADMIN-FEE", Name: "Biaya admin", Price: fee, Qty: 1})
+	}
 	res, err := s.gw.Create(ctx, gateway.CreateRequest{Channel: channel, MerchantRef: deref(inv.Number) + "-" + payID.String()[:8],
-		Amount: in.Amount, Customer: pt.Name, Phone: phone, Email: s.CustomerEmail,
-		Items:   []gateway.Item{{SKU: deref(inv.Number), Name: "Tagihan " + deref(inv.Number), Price: in.Amount, Qty: 1}},
+		Amount: in.Amount + fee, Customer: pt.Name, Phone: phone, Email: s.CustomerEmail,
+		Items:   items,
 		Expires: s.d.Now().Add(time.Duration(expMin) * time.Minute)})
 	if err != nil {
 		return err
@@ -821,4 +828,26 @@ func (s *Service) RecheckPending(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// GatewayChannels: daftar kanal + biaya dari gateway (kosong bila gateway tidak menyediakannya).
+func (s *Service) GatewayChannels(ctx context.Context) ([]gateway.ChannelOption, error) {
+	l, ok := s.gw.(gateway.ChannelLister)
+	if !ok || !s.gw.Enabled() {
+		return nil, nil
+	}
+	return l.Channels(ctx)
+}
+
+// GatewayFee: biaya admin kanal [channel] untuk nominal [amount]; 0 bila daftar kanal tidak tersedia.
+func (s *Service) GatewayFee(ctx context.Context, channel string, amount int64) int64 {
+	list, err := s.GatewayChannels(ctx)
+	if err != nil {
+		slog.Warn("daftar kanal gateway gagal dimuat; biaya admin 0", "err", err)
+		return 0
+	}
+	if ch, ok := gateway.FindChannel(list, channel); ok {
+		return ch.Fee(amount)
+	}
+	return 0
 }

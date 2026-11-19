@@ -106,6 +106,8 @@ func NewRouter(d *app.Deps, svc Services, bus *events.Bus, waSecret string, moun
 		// Di luar spec: isi lampiran lewat API (dienkripsi/didekripsi server; storage tak pernah dibuka ke klien).
 		r.Put("/v1/uploads/{id}/content", s.uploadContent)
 		r.Get("/v1/attachments/{id}/content", s.attachmentContent)
+		// Di luar spec: kanal bayar + logo + biaya admin dari Dupay (PS-08/PS-09).
+		r.Get("/v1/patient/payment-channels", s.patientPaymentChannels)
 		// Webhook Dupay Orchestrator
 		r.Post("/v1/webhooks/payments/dupay", s.webhookDupay)
 	})
