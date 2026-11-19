@@ -38,9 +38,11 @@ type Config struct {
 	TripayCustomerEmail                                string
 	// Penyedia WA & push menunggu workshop (§18 no. 7): "log" = hanya dicatat di log; kosong = antre saja.
 	WAProvider, PushProvider string
-	FonnteToken              string
-	WAAllowlist              string
-	WAWebhookSecret          string
+	// FCMCredentialsJSON: isi file service account Firebase (PUSH_PROVIDER=fcm). FCMProjectID opsional.
+	FCMCredentialsJSON, FCMProjectID string
+	FonnteToken                      string
+	WAAllowlist                      string
+	WAWebhookSecret                  string
 }
 
 func Load() (*Config, error) {
@@ -78,6 +80,8 @@ func Load() (*Config, error) {
 		TripayCustomerEmail:        env("TRIPAY_CUSTOMER_EMAIL", ""),
 		WAProvider:                 env("WA_PROVIDER", ""),
 		PushProvider:               env("PUSH_PROVIDER", ""),
+		FCMCredentialsJSON:         env("FCM_CREDENTIALS_JSON", ""),
+		FCMProjectID:               env("FCM_PROJECT_ID", ""),
 		FonnteToken:                env("FONNTE_TOKEN", ""),
 		WAAllowlist:                env("WA_ALLOWLIST", ""),
 		WAWebhookSecret:            env("WA_WEBHOOK_SECRET", ""),

@@ -39,3 +39,11 @@ func (q *Queries) uuids(ctx context.Context, sql string, arg any) ([]uuid.UUID, 
 	}
 	return out, rows.Err()
 }
+
+const clearPushToken = `UPDATE auth_sessions SET push_token = NULL WHERE push_token = $1`
+
+// ClearPushToken: token FCM yang ditolak (UNREGISTERED) dilepas dari semua sesi.
+func (q *Queries) ClearPushToken(ctx context.Context, token string) error {
+	_, err := q.db.Exec(ctx, clearPushToken, token)
+	return err
+}

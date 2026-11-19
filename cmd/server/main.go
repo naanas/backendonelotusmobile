@@ -269,8 +269,16 @@ func main() {
 	case cfg.WAProvider == "fonnte":
 		log.Println("WARNING: WA_PROVIDER=fonnte tapi FONNTE_TOKEN kosong — WhatsApp tidak dikirim")
 	}
-	if cfg.PushProvider == "log" {
+	switch cfg.PushProvider {
+	case "log":
 		senders = append(senders, jobs.LogSender{Ch: db.ChannelPush})
+	case "fcm":
+		if fcm, err := jobs.NewFCMSender(cfg.FCMCredentialsJSON, cfg.FCMProjectID, deps.Q); err != nil {
+			log.Printf("WARNING: PUSH_PROVIDER=fcm tapi kredensial tidak valid — push tidak dikirim: %v", err)
+		} else {
+			log.Printf("Push via FCM (project %s)", fcm.ProjectID)
+			senders = append(senders, fcm)
+		}
 	}
 	jobCtx, stopJobs := context.WithCancel(context.Background())
 	defer stopJobs()
