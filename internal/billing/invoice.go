@@ -18,6 +18,7 @@ import (
 	"github.com/onelotuspt/api/internal/platform/page"
 	"github.com/onelotuspt/api/internal/platform/principal"
 	"github.com/onelotuspt/api/internal/storage"
+	"golang.org/x/sync/errgroup"
 )
 
 var Jakarta = func() *time.Location {
@@ -294,14 +295,14 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*Detail, error) {
 // ---- hitung ulang (§6.4.4: subtotal → harga member → voucher → diskon manual → poin → total) ----
 
 type discountChange struct {
-	voucherID      *uuid.UUID
-	setVoucher     bool
-	manualAmount   int64
-	manualReason   *string
-	manualStatus   string
-	setManual      bool
-	pointsUsed     int32
-	setPoints      bool
+	voucherID    *uuid.UUID
+	setVoucher   bool
+	manualAmount int64
+	manualReason *string
+	manualStatus string
+	setManual    bool
+	pointsUsed   int32
+	setPoints    bool
 }
 
 type pointsRules struct {
@@ -856,13 +857,23 @@ func (s *Service) PatientInvoices(ctx context.Context, status *string) ([]*Detai
 	if err != nil {
 		return nil, err
 	}
-	out := make([]*Detail, 0, len(rows))
-	for _, inv := range rows {
-		d, err := s.detail(ctx, s.d.Q, inv)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, d)
+	// Rincian tiap tagihan (item, pembayaran, struk, …) dimuat paralel: berurutan = ±6 query × N tagihan
+	// bolak-balik ke database, yang membuat layar Paket & pembayaran lambat.
+	out := make([]*Detail, len(rows))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(4) // pool DB = 10 koneksi; sisakan untuk request lain
+	for i, inv := range rows {
+		g.Go(func() error {
+			d, err := s.detail(gctx, s.d.Q, inv)
+			if err != nil {
+				return err
+			}
+			out[i] = d
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
