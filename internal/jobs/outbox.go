@@ -68,6 +68,7 @@ func SendOutbox(ctx context.Context, d *app.Deps, senders []Sender) error {
 			continue
 		}
 		msg := err.Error()
+		slog.Warn("outbox gagal kirim", "channel", m.Channel, "template", deref(m.TemplateKey), "attempt", m.Attempts, "err", msg)
 		wait := backoff[min(int(m.Attempts)-1, len(backoff)-1)]
 		if err := d.Q.OutboxFailed(ctx, db.OutboxFailedParams{ID: m.ID, LastError: &msg,
 			RetryIn: pgtype.Interval{Microseconds: wait.Microseconds(), Valid: true}}); err != nil {

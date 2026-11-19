@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -182,6 +183,7 @@ func (f *FCMSender) Send(ctx context.Context, m db.MessageOutbox) (string, error
 			Name string `json:"name"`
 		}
 		_ = json.Unmarshal(raw, &ok)
+		slog.Info("push FCM terkirim", "type", deref(m.TemplateKey), "to", mask(m.Recipient))
 		return ok.Name, nil
 	}
 	if res.StatusCode == http.StatusUnauthorized {
@@ -195,6 +197,7 @@ func (f *FCMSender) Send(ctx context.Context, m db.MessageOutbox) (string, error
 		if f.Q != nil {
 			_ = f.Q.ClearPushToken(ctx, m.Recipient)
 		}
+		slog.Warn("token FCM tidak berlaku, dihapus", "to", mask(m.Recipient))
 		return "unregistered", nil
 	}
 	return "", fmt.Errorf("FCM menolak (%d): %s", res.StatusCode, raw)
