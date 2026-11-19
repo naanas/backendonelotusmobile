@@ -28,6 +28,7 @@ import (
 	"github.com/onelotuspt/api/internal/commissions"
 	"github.com/onelotuspt/api/internal/events"
 	"github.com/onelotuspt/api/internal/exercises"
+	"github.com/onelotuspt/api/internal/geo"
 	"github.com/onelotuspt/api/internal/http/api"
 	"github.com/onelotuspt/api/internal/notify"
 	"github.com/onelotuspt/api/internal/patientapp"
@@ -62,6 +63,7 @@ type Services struct {
 	Settings    *settings.Service
 	Exercises   *exercises.Service
 	PatientApp  *patientapp.Service
+	Geo         *geo.Service
 }
 
 // Server mengimplementasikan api.StrictServerInterface. Method yang belum ada di sini
@@ -113,6 +115,9 @@ func NewRouter(d *app.Deps, svc Services, bus *events.Bus, waSecret string, moun
 		r.Get("/v1/patient/booking-requests", s.patientBookingRequests)
 		r.Post("/v1/patient/bookings/{id}/accept-proposal", s.patientAcceptProposal)
 		r.Get("/v1/bookings/{id}/home-visit", s.bookingHomeVisit)
+		// Di luar spec: saran alamat (ketik) & alamat dari GPS — form alamat home visit (PS-19).
+		r.Get("/v1/geo/search", s.geoSearch)
+		r.Get("/v1/geo/reverse", s.geoReverse)
 		// Webhook Dupay Orchestrator
 		r.Post("/v1/webhooks/payments/dupay", s.webhookDupay)
 	})

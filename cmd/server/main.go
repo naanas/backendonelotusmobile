@@ -27,6 +27,7 @@ import (
 	"github.com/onelotuspt/api/internal/events"
 	exercisesvc "github.com/onelotuspt/api/internal/exercises"
 	"github.com/onelotuspt/api/internal/gateway"
+	"github.com/onelotuspt/api/internal/geo"
 	"github.com/onelotuspt/api/internal/handler"
 	apihttp "github.com/onelotuspt/api/internal/http"
 	"github.com/onelotuspt/api/internal/jobs"
@@ -246,6 +247,7 @@ func main() {
 		Settings:    settingsService,
 		Exercises:   exerciseService,
 		PatientApp:  patientAppService,
+		Geo:         geo.New(),
 	}, bus, cfg.WAWebhookSecret, map[string]http.Handler{"/api": r})
 
 	// Job terjadwal (§15) di dalam proses.
