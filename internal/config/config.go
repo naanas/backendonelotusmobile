@@ -11,80 +11,25 @@ import (
 )
 
 type Config struct {
-	Port                       string
-	DatabaseURL                string
-	CORSOrigin                 string
-	AdminEmail                 string
-	AdminPassword              string
-	AdminName                  string
-	AdminSessionExpiresMinutes int
-
-	// One Lotus API v1 (docs/backend-spec.md). Versi minimum & pemeliharaan dibaca dari tabel app_config.
-	// JWTPrivateKey: base64 seed Ed25519; bila kosong diturunkan dari JWTSecret (hanya pengembangan).
-	JWTPrivateKey string
-	JWTSecret     string
-	// OTPDevLog: kode OTP pasien hanya ditulis ke log sampai penyedia WhatsApp dipilih (workshop §18).
-	OTPDevLog bool
-	// Supabase Storage (§12): URL proyek + service_role key (hanya di server). Kosong = unggah dinonaktifkan.
-	SupabaseURL        string
-	SupabaseServiceKey string
-	// FileEncryptionKey: base64 32 byte untuk enkripsi lampiran (FILE_ENCRYPTION_KEY).
-	FileEncryptionKey string
-
-	// Dupay Orchestrator / Tripay (§10). Dupay diprioritaskan bila DUPAY_API_KEY & DUPAY_SECRET_KEY terisi.
-	DupayBaseURL, DupayAPIKey, DupaySecretKey          string
-	TripayAPIKey, TripayPrivateKey, TripayMerchantCode string
-	TripayProduction                                   bool
-	TripayCustomerEmail                                string
-	// Penyedia WA & push menunggu workshop (§18 no. 7): "log" = hanya dicatat di log; kosong = antre saja.
-	WAProvider, PushProvider string
-	// FCMCredentialsJSON: isi file service account Firebase (PUSH_PROVIDER=fcm). FCMProjectID opsional.
-	FCMCredentialsJSON, FCMProjectID string
-	FonnteToken                      string
-	WAAllowlist                      string
-	WAWebhookSecret                  string
+	Port        string
+	DatabaseURL string
+	// CORSOrigin: asal yang boleh memanggil API dari browser (aplikasi mobile & Next.js server tidak butuh CORS).
+	CORSOrigin string
+	// TokenDays: masa berlaku token login aplikasi (hari).
+	TokenDays int
 }
 
 func Load() (*Config, error) {
 	_ = godotenv.Load()
-
-	port := env("PORT", "8080")
-	corsOrigin := env("CORS_ORIGIN", "http://localhost:3000")
-
 	dbURL, err := resolveDatabaseURL()
 	if err != nil {
 		return nil, err
 	}
-
 	return &Config{
-		Port:                       port,
-		DatabaseURL:                dbURL,
-		CORSOrigin:                 corsOrigin,
-		AdminEmail:                 env("ADMIN_EMAIL", "admin@onelotuspt.com"),
-		AdminPassword:              env("ADMIN_PASSWORD", ""),
-		AdminName:                  env("ADMIN_NAME", "Admin One Lotus"),
-		AdminSessionExpiresMinutes: envInt("ADMIN_SESSION_EXPIRES_MINUTES", 480),
-		JWTPrivateKey:              env("JWT_PRIVATE_KEY", ""),
-		JWTSecret:                  env("JWT_SECRET", ""),
-		OTPDevLog:                  env("MOBILE_OTP_DEV_LOG", "false") == "true",
-		SupabaseURL:                strings.TrimRight(env("SUPABASE_URL", "https://nycuvpbvozmihdnjstrl.supabase.co"), "/"),
-		SupabaseServiceKey:         env("SUPABASE_SERVICE_ROLE_KEY", ""),
-		FileEncryptionKey:          env("FILE_ENCRYPTION_KEY", ""),
-		DupayBaseURL:               env("DUPAY_BASE_URL", "http://localhost:8080"),
-		DupayAPIKey:                env("DUPAY_API_KEY", ""),
-		DupaySecretKey:             env("DUPAY_SECRET_KEY", ""),
-		TripayAPIKey:               env("TRIPAY_API_KEY", ""),
-		TripayPrivateKey:           env("TRIPAY_PRIVATE_KEY", ""),
-		TripayMerchantCode:         env("TRIPAY_MERCHANT_CODE", ""),
-		TripayProduction:           env("TRIPAY_PRODUCTION", "false") == "true",
-		TripayCustomerEmail:        env("TRIPAY_CUSTOMER_EMAIL", ""),
-		WAProvider:                 env("WA_PROVIDER", ""),
-		PushProvider:               env("PUSH_PROVIDER", ""),
-		FCMCredentialsJSON:         env("FCM_CREDENTIALS_JSON", ""),
-		FCMProjectID:               env("FCM_PROJECT_ID", ""),
-		FonnteToken:                env("FONNTE_TOKEN", ""),
-		WAAllowlist:                env("WA_ALLOWLIST", ""),
-		WAWebhookSecret:            env("WA_WEBHOOK_SECRET", ""),
+		Port:        env("PORT", "8080"),
+		DatabaseURL: dbURL,
+		CORSOrigin:  env("CORS_ORIGIN", ""),
+		TokenDays:   envInt("TOKEN_DAYS", 90),
 	}, nil
 }
 

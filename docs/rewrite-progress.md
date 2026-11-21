@@ -1,3 +1,7 @@
+> **21 Nov 2026 — arah baru:** backend ditulis ulang mengikuti sistem Laravel lama (lihat `README.md`,
+> `internal/klinik`, `db/schema.sql`). Catatan di bawah ini adalah riwayat backend lama (booking, kasir, owner,
+> aplikasi pasien) yang sudah dihapus dari branch `laravel-flow`.
+
 # Rewrite One Lotus API v1 (spec `docs/backend-spec.md`) — progres
 
 Branch: `spec-v1` (repo backend & onelotusmobile). Aplikasi lama (`main`/`master`) tetap jalan sampai cutover.
@@ -109,3 +113,18 @@ captcha website, penyedia WA & push, retensi data saat hapus akun, batas "paket 
   hubungkan data + tanggal lahir lagi). Sebelumnya akun lama hidup lagi lengkap dengan sambungan data pasien → persetujuan
   & hubungkan data terlewat, dan nomor yang pindah tangan bisa langsung melihat data medis pemilik lama.
 - Aplikasi: sesudah buat password selalu ke halaman Persetujuan (draf persetujuan lama di HP dibuang).
+
+## 20 Nov 2026 — Alur Laravel (admin & terapis), branch `laravel-flow`
+- Aplikasi staf mengikuti sistem Laravel lama: peran **admin** (`admin`/`owner`) & **terapis** (`therapist`). Kasir tidak
+  punya menu lagi di aplikasi. Fitur pasien tidak berubah.
+- Izin terapis ditambah `patients.read/write/archive` + `exports.create` (Laravel: user melihat & mengelola semua pasien).
+  Tanpa `patients.contact.read` → nomor HP disamarkan; alamat kini tetap tampil. PATCH pasien dengan `phone` kosong =
+  nomor lama dipertahankan (terapis tidak melihat nomornya).
+- Rute chi di luar spec (`internal/http/h_klinik.go`):
+  `GET|POST /v1/patients/{id}/examinations`, `PATCH|DELETE /v1/examinations/{id}` (pemeriksaan = `sys.legacy_records`),
+  `GET /v1/examinations/monthly?month=YYYY-MM` (pemeriksaan + rekam sesi), `GET /v1/examinations/monthly.xlsx`,
+  `POST /v1/public/registrations` (form Next.js `../formulir-pasien`, 5 kiriman/IP/10 menit + honeypot),
+  `GET /v1/registrations`, `POST /v1/registrations/{id}/accept|reject`.
+- Migrasi **`db/migrations/013_laravel_flow.sql`** (idempoten): id otomatis + `created_by`/`updated_at` di
+  `legacy_records`, tabel `sys.registration_forms`. Wajib dijalankan di Supabase sebelum deploy branch ini.
+- Diuji lokal (Postgres 16 portabel + backend + Next.js): 33 cek E2E lolos.
