@@ -71,3 +71,43 @@ func TestCatatanBookingDariIsianForm(t *testing.T) {
 		t.Fatalf("catatan = %q, mau %q", got, want)
 	}
 }
+
+func TestTokenFileRontgen(t *testing.T) {
+	s := testService(time.Now())
+	id := uuid.New()
+	tok := s.mac("file." + id.String())
+	got, ok := s.openFile(tok)
+	if !ok || got != id {
+		t.Fatalf("token file sah ditolak: %v %v", got, ok)
+	}
+	for _, bad := range []string{
+		"",
+		"file." + id.String(), // tanpa tanda tangan
+		strings.Replace(tok, id.String()[:8], "00000000", 1), // id diganti
+		s.mac("x." + id.String()),                            // awalan lain (mis. token tagihan)
+	} {
+		if _, ok := s.openFile(bad); ok {
+			t.Fatalf("token %q seharusnya ditolak", bad)
+		}
+	}
+	other := testService(time.Now())
+	other.key = []byte("kunci-lain-0123456789-0123456789a")
+	if _, ok := other.openFile(tok); ok {
+		t.Fatal("token dari kunci lain seharusnya ditolak")
+	}
+}
+
+func TestBatasUnggahTerpisahDariBatasKirim(t *testing.T) {
+	s := testService(time.Now())
+	for i := 0; i < 15; i++ {
+		if err := s.limitN("up:1.2.3.4", 15); err != nil {
+			t.Fatalf("unggah ke-%d ditolak: %v", i+1, err)
+		}
+	}
+	if err := s.limitN("up:1.2.3.4", 15); err == nil {
+		t.Fatal("unggah ke-16 seharusnya ditolak")
+	}
+	if err := s.limit("1.2.3.4"); err != nil {
+		t.Fatalf("kirim form tidak boleh ikut terblokir batas unggah: %v", err)
+	}
+}

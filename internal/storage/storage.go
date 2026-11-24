@@ -159,3 +159,9 @@ func (c *Client) Download(ctx context.Context, bucket, object string, max int64)
 	}
 	return io.ReadAll(io.LimitReader(res.Body, max))
 }
+
+// Delete: hapus objek (abaikan bila memang tidak ada).
+func (c *Client) Delete(ctx context.Context, bucket, object string) error {
+	_, err := c.do(ctx, http.MethodDelete, "/object/"+bucket, map[string]any{"prefixes": []string{object}}, nil)
+	return err
+}

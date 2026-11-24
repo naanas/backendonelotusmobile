@@ -3,14 +3,14 @@ package models
 import "time"
 
 type Service struct {
-	ID               string            `json:"id"`
-	Slug             string            `json:"slug"`
-	Name             string            `json:"name"`
-	ShortDescription *string           `json:"short_description"`
-	Description      *string           `json:"description"`
-	Icon             *string           `json:"icon"`
-	SortOrder        int               `json:"sort_order"`
-	Packages         []ServicePackage  `json:"packages,omitempty"`
+	ID               string           `json:"id"`
+	Slug             string           `json:"slug"`
+	Name             string           `json:"name"`
+	ShortDescription *string          `json:"short_description"`
+	Description      *string          `json:"description"`
+	Icon             *string          `json:"icon"`
+	SortOrder        int              `json:"sort_order"`
+	Packages         []ServicePackage `json:"packages,omitempty"`
 }
 
 type ServicePackage struct {

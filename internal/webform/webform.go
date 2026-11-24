@@ -18,6 +18,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +35,7 @@ import (
 	"github.com/onelotuspt/api/internal/platform/apperr"
 	"github.com/onelotuspt/api/internal/platform/principal"
 	"github.com/onelotuspt/api/internal/sessions"
+	"github.com/onelotuspt/api/internal/uploads"
 )
 
 // ConfigKey: pengaturan form web di app_config.
@@ -50,6 +52,7 @@ type Service struct {
 	bookings *bookings.Service
 	sessions *sessions.Service
 	billing  *billing.Service
+	uploads  *uploads.Service
 	key      []byte
 
 	mu    sync.Mutex
@@ -58,8 +61,8 @@ type Service struct {
 }
 
 // New: [key] = rahasia untuk menandatangani token halaman bayar (wajib, ≥ 32 byte disarankan).
-func New(d *app.Deps, p *patients.Service, b *bookings.Service, s *sessions.Service, bl *billing.Service, key []byte) *Service {
-	return &Service{d: d, patients: p, bookings: b, sessions: s, billing: bl, key: key, hits: map[string][]time.Time{}, avail: map[string]availEntry{}}
+func New(d *app.Deps, p *patients.Service, b *bookings.Service, s *sessions.Service, bl *billing.Service, up *uploads.Service, key []byte) *Service {
+	return &Service{d: d, patients: p, bookings: b, sessions: s, billing: bl, uploads: up, key: key, hits: map[string][]time.Time{}, avail: map[string]availEntry{}}
 }
 
 // ---- pengaturan ----
@@ -249,7 +252,9 @@ type Input struct {
 	Cause     string
 	Since     string
 	XRay      string // "ada" / "tidak"
-	Note      string
+	// Files: token unggahan rontgen (dari Upload), maks. MaxFiles.
+	Files []string
+	Note  string
 	// Jadwal & produk.
 	BranchID  uuid.UUID
 	ServiceID uuid.UUID
@@ -274,7 +279,10 @@ type Result struct {
 }
 
 // limit: maks. 5 kiriman / 10 menit per IP (form publik tanpa captcha).
-func (s *Service) limit(ip string) error {
+func (s *Service) limit(ip string) error { return s.limitN(ip, 5) }
+
+// limitN: maks. [max] percobaan / 10 menit per kunci.
+func (s *Service) limitN(ip string, max int) error {
 	if ip == "" {
 		return nil
 	}
@@ -287,7 +295,7 @@ func (s *Service) limit(ip string) error {
 			keep = append(keep, t)
 		}
 	}
-	if len(keep) >= 5 {
+	if len(keep) >= max {
 		s.hits[ip] = keep
 		return apperr.New(429, "rate_limited", "Terlalu banyak percobaan. Coba lagi beberapa menit lagi.")
 	}
@@ -323,6 +331,18 @@ func (s *Service) Submit(ctx context.Context, in Input) (*Result, error) {
 	}
 	if !in.Consent {
 		f["consent"] = "Setujui pengolahan data kesehatan untuk melanjutkan."
+	}
+	var files []uuid.UUID
+	if len(in.Files) > MaxFiles {
+		f["files"] = "Maksimal 3 file rontgen."
+	}
+	for _, t := range in.Files {
+		id, ok := s.openFile(t)
+		if !ok {
+			f["files"] = "File rontgen tidak valid atau sudah kedaluwarsa. Unggah ulang."
+			break
+		}
+		files = append(files, id)
 	}
 	if in.BranchID == uuid.Nil {
 		f["branch_id"] = "Pilih cabang."
@@ -377,6 +397,10 @@ func (s *Service) Submit(ctx context.Context, in Input) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := s.uploads.ClaimIntake(ctx, files, bk.ID); err != nil {
+		// Booking sudah tercatat; file bisa diminta ulang oleh klinik. Jangan gagalkan kiriman pasien.
+		slog.Warn("kaitkan rontgen form web gagal", "booking", bk.ID, "err", err)
+	}
 	out := &Result{Booking: bk, PatientID: pid}
 	if !cfg.PaymentEnabled || bk.SessionID == nil {
 		return out, nil
@@ -422,6 +446,51 @@ func (s *Service) patientFor(ctx context.Context, in patients.Input) (uuid.UUID,
 		return nil
 	})
 	return id, err
+}
+
+// ---- unggah rontgen ----
+
+// MaxFiles: jumlah file rontgen per kiriman form.
+const MaxFiles = 3
+
+type Upload struct {
+	ID    uuid.UUID `json:"id"`
+	Token string    `json:"token"`
+	Mime  string    `json:"mime"`
+	Size  int64     `json:"size"`
+}
+
+// Upload: simpan satu file rontgen (terenkripsi) sebelum form dikirim → token untuk disertakan saat kirim.
+// Maks. 15 file / 10 menit per IP.
+func (s *Service) Upload(ctx context.Context, ip, mime string, data []byte) (*Upload, error) {
+	if err := s.limitN("up:"+ip, 15); err != nil {
+		return nil, err
+	}
+	a, err := s.uploads.PublicUpload(ctx, mime, data)
+	if err != nil {
+		return nil, err
+	}
+	return &Upload{ID: a.ID, Token: s.mac("file." + a.ID.String()), Mime: a.Mime, Size: a.SizeBytes}, nil
+}
+
+func (s *Service) mac(body string) string {
+	m := hmac.New(sha256.New, s.key)
+	m.Write([]byte(body))
+	return body + "." + base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
+// openFile: token unggahan → id lampiran (hanya token buatan server ini).
+func (s *Service) openFile(token string) (uuid.UUID, bool) {
+	i := strings.LastIndexByte(token, '.')
+	if i < 0 || len(s.key) == 0 || !hmac.Equal([]byte(s.mac(token[:i])), []byte(token)) {
+		return uuid.Nil, false
+	}
+	rest, ok := strings.CutPrefix(token[:i], "file.")
+	if !ok {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(rest)
+	return id, err == nil
 }
 
 // ---- halaman bayar (token) ----

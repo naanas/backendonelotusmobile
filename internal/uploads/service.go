@@ -120,6 +120,8 @@ func (s *Service) owner(ctx context.Context, q *db.Queries, ownerType string, ow
 			}
 		}
 		return ownerID, p.BranchID, nil
+	case "intake":
+		return s.intakeOwner(ctx, q, ownerID, write)
 	case "payment":
 		// Bukti transfer manual: owner_id = id tagihan (KS-10 Transfer).
 		inv, err := q.GetInvoice(ctx, ownerID)

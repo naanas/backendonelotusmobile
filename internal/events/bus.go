@@ -9,8 +9,8 @@ import (
 )
 
 type Event struct {
-	Type     string         `json:"type"`
-	BranchID uuid.UUID      `json:"-"`
+	Type     string    `json:"type"`
+	BranchID uuid.UUID `json:"-"`
 	// SubjectID: bila diisi hanya untuk subjek ini (mis. pasien pemilik pembayaran).
 	SubjectID *uuid.UUID     `json:"-"`
 	Data      map[string]any `json:"data"`

@@ -63,7 +63,9 @@ type Range struct {
 	Branch   uuid.UUID
 }
 
-func (r Range) start() time.Time { return time.Date(r.From.Year(), r.From.Month(), r.From.Day(), 0, 0, 0, 0, jakarta) }
+func (r Range) start() time.Time {
+	return time.Date(r.From.Year(), r.From.Month(), r.From.Day(), 0, 0, 0, 0, jakarta)
+}
 func (r Range) end() time.Time {
 	return time.Date(r.To.Year(), r.To.Month(), r.To.Day(), 0, 0, 0, 0, jakarta).AddDate(0, 0, 1)
 }
@@ -118,15 +120,15 @@ type Alert struct {
 }
 
 type Summary struct {
-	Range            Range
-	UpdatedAt        time.Time
-	Revenue          int64
-	DeltaPct         float64
-	Series           []Point
-	ReturningPct     float64
-	UtilizationPct   float64
-	ByTherapist      []TherapistCount
-	Alerts           []Alert
+	Range          Range
+	UpdatedAt      time.Time
+	Revenue        int64
+	DeltaPct       float64
+	Series         []Point
+	ReturningPct   float64
+	UtilizationPct float64
+	ByTherapist    []TherapistCount
+	Alerts         []Alert
 }
 
 // revenueExpr: pendapatan = pembayaran berhasil kecuali pemakaian paket & poin (sudah dihitung saat dijual).

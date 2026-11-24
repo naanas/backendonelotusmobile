@@ -225,6 +225,7 @@ func main() {
 	approvalService.Handle(db.ApprovalTypeRefund, billingService.DecideRefund)
 	reportService := reportsvc.New(deps, store, pgGateway)
 	settingsService := settingssvc.New(deps)
+	uploadService := uploadsvc.New(deps, store, fileBox)
 	bookingService := bookingsvc.New(deps, sessionService, bus)
 	cashService := cashsvc.New(deps)
 	exerciseService := exercisesvc.New(deps)
@@ -239,7 +240,7 @@ func main() {
 		Patients:    patientService,
 		Sessions:    sessionService,
 		Records:     recordsvc.New(deps),
-		Uploads:     uploadsvc.New(deps, store, fileBox),
+		Uploads:     uploadService,
 		Catalog:     catalogsvc.New(deps),
 		Billing:     billingService,
 		Cash:        cashService,
@@ -250,7 +251,7 @@ func main() {
 		Exercises:   exerciseService,
 		PatientApp:  patientAppService,
 		Geo:         geo.New(),
-		WebForm: webform.New(deps, patientService, bookingService, sessionService, billingService,
+		WebForm: webform.New(deps, patientService, bookingService, sessionService, billingService, uploadService,
 			webFormKey(cfg.WebFormSecret, cfg.JWTPrivateKey+cfg.JWTSecret)),
 	}, bus, cfg.WAWebhookSecret, map[string]http.Handler{"/api": r})
 
@@ -293,6 +294,8 @@ func main() {
 		{Name: "payments.expire", Every: time.Minute, Run: billingService.ExpirePayments},
 		{Name: "payments.recheck", Every: 2 * time.Minute, Run: billingService.RecheckPending},
 		{Name: "bookings.expire", Every: 5 * time.Minute, Run: bookingService.Expire},
+		// Unggahan rontgen form web yang tidak pernah dikirim (> 24 jam): hapus objek terenkripsi + barisnya.
+		{Name: "intake.cleanup", Every: time.Hour, Run: uploadService.CleanupIntake},
 		{Name: "announcements.send", Every: time.Minute, Run: settingsService.SendDueAnnouncements},
 		{Name: "reminders.h1", At: "10:00", Run: jobs.Reminders(deps, "reminder_h1", 1)},
 		{Name: "followup.h3", At: "10:00", Run: jobs.Reminders(deps, "followup_h3", -3)},

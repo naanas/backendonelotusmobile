@@ -29,7 +29,9 @@ type Service struct{ d *app.Deps }
 
 func New(d *app.Deps) *Service { return &Service{d: d} }
 
-func dateOnly(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }
+func dateOnly(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+}
 
 func (s *Service) today() time.Time { return dateOnly(s.d.Now().In(jakarta)) }
 

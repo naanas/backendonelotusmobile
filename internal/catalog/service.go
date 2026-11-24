@@ -216,7 +216,6 @@ func (s *Service) Branches(ctx context.Context) ([]Branch, error) {
 	return out, nil
 }
 
-
 // ---- template ----
 
 func (s *Service) Templates(ctx context.Context) ([]db.Template, error) {

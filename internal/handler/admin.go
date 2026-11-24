@@ -7,8 +7,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/onelotuspt/api/internal/webauth"
 	"github.com/onelotuspt/api/internal/models"
+	"github.com/onelotuspt/api/internal/webauth"
 )
 
 func (h *Handler) AdminLogin(c *gin.Context) {

@@ -2,6 +2,7 @@ package http
 
 import (
 	"encoding/json"
+	"io"
 	nethttp "net/http"
 	"strconv"
 	"strings"
@@ -10,9 +11,12 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/onelotuspt/api/internal/db"
+	"github.com/onelotuspt/api/internal/http/api"
 	"github.com/onelotuspt/api/internal/platform/apperr"
 	"github.com/onelotuspt/api/internal/platform/principal"
 	"github.com/onelotuspt/api/internal/sessions"
+	"github.com/onelotuspt/api/internal/uploads"
 	"github.com/onelotuspt/api/internal/webform"
 )
 
@@ -149,6 +153,7 @@ type webFormBody struct {
 	Cause         string   `json:"cause"`
 	Since         string   `json:"since"`
 	XRay          string   `json:"xray"`
+	Files         []string `json:"files"`
 	Note          string   `json:"note"`
 	BranchID      string   `json:"branch_id"`
 	ServiceID     string   `json:"service_id"`
@@ -178,7 +183,7 @@ func (s *Server) webFormSubmit(w nethttp.ResponseWriter, r *nethttp.Request) {
 	}
 	in := webform.Input{Name: b.Name, BirthPlace: b.BirthPlace, Gender: b.Gender, Phone: b.Phone, Address: b.Address,
 		Occupation: b.Occupation, Hobby: b.Hobby, HeightCm: b.HeightCm, WeightKg: b.WeightKg, Complaint: b.Complaint,
-		Cause: b.Cause, Since: b.Since, XRay: b.XRay, Note: b.Note, Method: b.Method, VaBank: b.VaBank, Ewallet: b.Ewallet,
+		Cause: b.Cause, Since: b.Since, XRay: b.XRay, Files: b.Files, Note: b.Note, Method: b.Method, VaBank: b.VaBank, Ewallet: b.Ewallet,
 		Consent: b.Consent, PolicyVersion: b.PolicyVersion, IP: principal.MetaFrom(r.Context()).IP}
 	if b.BirthDate != "" {
 		d, err := time.ParseInLocation("2006-01-02", b.BirthDate, sessions.Jakarta)
@@ -295,6 +300,64 @@ func (s *Server) webBookingSettings(w nethttp.ResponseWriter, r *nethttp.Request
 	if err != nil {
 		apperr.Write(w, r, err)
 		return
+	}
+	writeData(w, out)
+}
+
+// POST /v1/public/booking-form/uploads — isi file mentah (Content-Type = jenis file), maks. 8 MB.
+// Disimpan terenkripsi; balasan berisi token untuk disertakan di `files` saat form dikirim.
+func (s *Server) webFormUpload(w nethttp.ResponseWriter, r *nethttp.Request) {
+	if !s.webFormReady(w, r) {
+		return
+	}
+	data, err := io.ReadAll(nethttp.MaxBytesReader(w, r.Body, uploads.IntakeMaxBytes))
+	if err != nil {
+		apperr.Write(w, r, apperr.Field("file", "Ukuran file maksimal 8 MB."))
+		return
+	}
+	up, err := s.svc.WebForm.Upload(r.Context(), principal.MetaFrom(r.Context()).IP, r.Header.Get("Content-Type"), data)
+	if err != nil {
+		apperr.Write(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(nethttp.StatusCreated)
+	_ = json.NewEncoder(w).Encode(map[string]any{"data": up})
+}
+
+// GET /v1/bookings/{id}/attachments — rontgen yang diunggah pasien di form web (staf; perlu hak lihat rontgen).
+func (s *Server) bookingAttachments(w nethttp.ResponseWriter, r *nethttp.Request) {
+	if !signedIn(w, r) {
+		return
+	}
+	id, ok := uuidParam(w, r, chi.URLParam(r, "id"), "id")
+	if !ok {
+		return
+	}
+	s.writeAttachments(w, r, func() ([]db.Attachment, error) { return s.svc.Uploads.BookingAttachments(r.Context(), id) })
+}
+
+// GET /v1/sessions/{id}/intake-attachments — rontgen form web dari booking asal sesi (terapis/front desk).
+func (s *Server) sessionIntakeAttachments(w nethttp.ResponseWriter, r *nethttp.Request) {
+	if !signedIn(w, r) {
+		return
+	}
+	id, ok := uuidParam(w, r, chi.URLParam(r, "id"), "id")
+	if !ok {
+		return
+	}
+	s.writeAttachments(w, r, func() ([]db.Attachment, error) { return s.svc.Uploads.SessionIntakeAttachments(r.Context(), id) })
+}
+
+func (s *Server) writeAttachments(w nethttp.ResponseWriter, r *nethttp.Request, load func() ([]db.Attachment, error)) {
+	list, err := load()
+	if err != nil {
+		apperr.Write(w, r, err)
+		return
+	}
+	out := make([]api.Attachment, 0, len(list))
+	for _, a := range list {
+		out = append(out, attachmentOut(a))
 	}
 	writeData(w, out)
 }

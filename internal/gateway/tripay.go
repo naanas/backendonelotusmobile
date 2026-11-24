@@ -103,7 +103,9 @@ func NewTripay(apiKey, privateKey, merchantCode string, production bool) *Tripay
 	return &Tripay{base: base, apiKey: apiKey, privateKey: privateKey, merchant: merchantCode, http: &http.Client{Timeout: 20 * time.Second}}
 }
 
-func (t *Tripay) Enabled() bool { return t != nil && t.apiKey != "" && t.privateKey != "" && t.merchant != "" }
+func (t *Tripay) Enabled() bool {
+	return t != nil && t.apiKey != "" && t.privateKey != "" && t.merchant != ""
+}
 
 func (t *Tripay) sign(s string) string {
 	m := hmac.New(sha256.New, []byte(t.privateKey))
