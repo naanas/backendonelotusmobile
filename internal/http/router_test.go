@@ -26,6 +26,7 @@ func TestRouterHomeVisitRoutes(t *testing.T) {
 		"GET /v1/public/booking-form":                    false,
 		"GET /v1/public/booking-form/products":           false,
 		"GET /v1/public/booking-form/slots":              false,
+		"GET /v1/public/booking-form/availability":       false,
 		"GET /v1/public/booking-form/payment-channels":   false,
 		"POST /v1/public/booking-form":                   false,
 		"GET /v1/public/booking-form/invoices/{id}":      false,

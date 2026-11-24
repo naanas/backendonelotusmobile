@@ -24,6 +24,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/onelotuspt/api/internal/app"
 	"github.com/onelotuspt/api/internal/billing"
@@ -51,13 +52,14 @@ type Service struct {
 	billing  *billing.Service
 	key      []byte
 
-	mu   sync.Mutex
-	hits map[string][]time.Time
+	mu    sync.Mutex
+	hits  map[string][]time.Time
+	avail map[string]availEntry
 }
 
 // New: [key] = rahasia untuk menandatangani token halaman bayar (wajib, ≥ 32 byte disarankan).
 func New(d *app.Deps, p *patients.Service, b *bookings.Service, s *sessions.Service, bl *billing.Service, key []byte) *Service {
-	return &Service{d: d, patients: p, bookings: b, sessions: s, billing: bl, key: key, hits: map[string][]time.Time{}}
+	return &Service{d: d, patients: p, bookings: b, sessions: s, billing: bl, key: key, hits: map[string][]time.Time{}, avail: map[string]availEntry{}}
 }
 
 // ---- pengaturan ----
@@ -155,6 +157,76 @@ func (s *Service) Slots(ctx context.Context, branchID, serviceID uuid.UUID, day 
 	for _, x := range list {
 		out = append(out, Slot{Start: x.Start.UTC(), End: x.End.UTC(), Available: x.Available && x.Start.After(now)})
 	}
+	return out, nil
+}
+
+// DayAvailability: jumlah jam kosong per tanggal (kalender form: tanggal penuh/tutup dinonaktifkan).
+type DayAvailability struct {
+	Date      string `json:"date"` // YYYY-MM-DD (WIB)
+	Available int    `json:"available"`
+}
+
+type availEntry struct {
+	at   time.Time
+	data []DayAvailability
+}
+
+// MaxDaysAhead: batas tanggal booking dari form web.
+const MaxDaysAhead = 60
+
+// Availability: ketersediaan [from, to] (dipotong ke hari ini … hari ini + MaxDaysAhead). Disimpan 60 detik
+// karena kalender dibuka berulang oleh banyak pengunjung; jam pasti tetap dicek ulang saat tanggal dipilih & saat kirim.
+func (s *Service) Availability(ctx context.Context, branchID, serviceID uuid.UUID, from, to time.Time) ([]DayAvailability, error) {
+	today := sessions.DayStart(s.d.Now().In(sessions.Jakarta))
+	if from.Before(today) {
+		from = today
+	}
+	if last := today.AddDate(0, 0, MaxDaysAhead); to.After(last) {
+		to = last
+	}
+	if to.Before(from) {
+		return []DayAvailability{}, nil
+	}
+	key := branchID.String() + serviceID.String() + from.Format("20060102") + to.Format("20060102")
+	s.mu.Lock()
+	if e, ok := s.avail[key]; ok && time.Since(e.at) < time.Minute {
+		s.mu.Unlock()
+		return e.data, nil
+	}
+	s.mu.Unlock()
+
+	var days []time.Time
+	for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
+		days = append(days, d)
+	}
+	out := make([]DayAvailability, len(days))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(3) // pool DB = 10 koneksi; sisakan untuk request lain
+	for i, d := range days {
+		g.Go(func() error {
+			list, err := s.Slots(gctx, branchID, serviceID, d)
+			if err != nil {
+				return err
+			}
+			n := 0
+			for _, x := range list {
+				if x.Available {
+					n++
+				}
+			}
+			out[i] = DayAvailability{Date: d.Format("2006-01-02"), Available: n}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	if len(s.avail) > 500 {
+		s.avail = map[string]availEntry{}
+	}
+	s.avail[key] = availEntry{at: time.Now(), data: out}
+	s.mu.Unlock()
 	return out, nil
 }
 

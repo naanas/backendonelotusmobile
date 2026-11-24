@@ -124,6 +124,7 @@ func NewRouter(d *app.Deps, svc Services, bus *events.Bus, waSecret string, moun
 		r.Get("/v1/public/booking-form", s.webFormInfo)
 		r.Get("/v1/public/booking-form/products", s.webFormProducts)
 		r.Get("/v1/public/booking-form/slots", s.webFormSlots)
+		r.Get("/v1/public/booking-form/availability", s.webFormAvailability)
 		r.Get("/v1/public/booking-form/payment-channels", s.webFormChannels)
 		r.Post("/v1/public/booking-form", s.webFormSubmit)
 		r.Get("/v1/public/booking-form/invoices/{id}", s.webFormInvoice)

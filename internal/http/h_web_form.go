@@ -91,6 +91,34 @@ func (s *Server) webFormSlots(w nethttp.ResponseWriter, r *nethttp.Request) {
 	writeData(w, list)
 }
 
+// GET /v1/public/booking-form/availability?branch_id=&service_id=&from=YYYY-MM-DD&to=YYYY-MM-DD
+func (s *Server) webFormAvailability(w nethttp.ResponseWriter, r *nethttp.Request) {
+	if !s.webFormReady(w, r) {
+		return
+	}
+	q := r.URL.Query()
+	branch, ok := uuidParam(w, r, q.Get("branch_id"), "branch_id")
+	if !ok {
+		return
+	}
+	service, ok := uuidParam(w, r, q.Get("service_id"), "service_id")
+	if !ok {
+		return
+	}
+	from, err1 := time.ParseInLocation("2006-01-02", q.Get("from"), sessions.Jakarta)
+	to, err2 := time.ParseInLocation("2006-01-02", q.Get("to"), sessions.Jakarta)
+	if err1 != nil || err2 != nil || to.Sub(from) > 42*24*time.Hour {
+		apperr.Write(w, r, apperr.Field("from", "Rentang tanggal tidak valid (maks. 6 minggu)."))
+		return
+	}
+	list, err := s.svc.WebForm.Availability(r.Context(), branch, service, from, to)
+	if err != nil {
+		apperr.Write(w, r, err)
+		return
+	}
+	writeData(w, map[string]any{"days": list, "max_days_ahead": webform.MaxDaysAhead})
+}
+
 // GET /v1/public/booking-form/payment-channels?amount= — sama dengan aplikasi pasien (biaya admin dari Dupay).
 func (s *Server) webFormChannels(w nethttp.ResponseWriter, r *nethttp.Request) {
 	amount, err := strconv.ParseInt(r.URL.Query().Get("amount"), 10, 64)

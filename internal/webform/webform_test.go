@@ -13,7 +13,7 @@ import (
 )
 
 func testService(now time.Time) *Service {
-	return &Service{d: app.New(nil, nil, func() time.Time { return now }), key: []byte("kunci-uji-0123456789-0123456789ab"), hits: map[string][]time.Time{}}
+	return &Service{d: app.New(nil, nil, func() time.Time { return now }), key: []byte("kunci-uji-0123456789-0123456789ab"), hits: map[string][]time.Time{}, avail: map[string]availEntry{}}
 }
 
 func TestTokenMembukaTagihanPemiliknyaSaja(t *testing.T) {
