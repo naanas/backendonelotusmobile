@@ -1,7 +1,7 @@
 package http
 
 import (
-	"encoding/json"
+	"context"
 	nethttp "net/http"
 	"strconv"
 	"strings"
@@ -51,12 +51,19 @@ func (s *Server) patientPaymentChannels(w nethttp.ResponseWriter, r *nethttp.Req
 		apperr.Write(w, r, apperr.Field("amount", "Nominal tidak valid."))
 		return
 	}
-	only := strings.TrimSpace(r.URL.Query().Get("code"))
-
-	list, err := s.svc.Billing.GatewayChannels(ctx)
+	out, err := s.paymentChannels(r.Context(), amount, strings.TrimSpace(r.URL.Query().Get("code")))
 	if err != nil {
 		apperr.Write(w, r, err)
 		return
+	}
+	writeData(w, out)
+}
+
+// paymentChannels: pilihan bayar + biaya admin untuk nominal [amount]; [only] = satu kode kanal saja.
+func (s *Server) paymentChannels(ctx context.Context, amount int64, only string) ([]paymentChannelOut, error) {
+	list, err := s.svc.Billing.GatewayChannels(ctx)
+	if err != nil {
+		return nil, err
 	}
 	out := []paymentChannelOut{}
 	for _, o := range patientPayOptions {
@@ -93,6 +100,5 @@ func (s *Server) patientPaymentChannels(w nethttp.ResponseWriter, r *nethttp.Req
 		}
 		out = append(out, item)
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"data": out})
+	return out, nil
 }

@@ -40,9 +40,11 @@ type Config struct {
 	WAProvider, PushProvider string
 	// FCMCredentialsJSON: isi file service account Firebase (PUSH_PROVIDER=fcm). FCMProjectID opsional.
 	FCMCredentialsJSON, FCMProjectID string
-	FonnteToken                      string
-	WAAllowlist                      string
-	WAWebhookSecret                  string
+	// WebFormSecret: kunci token halaman bayar form booking web; kosong → diturunkan dari kunci JWT.
+	WebFormSecret   string
+	FonnteToken     string
+	WAAllowlist     string
+	WAWebhookSecret string
 }
 
 func Load() (*Config, error) {
@@ -82,6 +84,7 @@ func Load() (*Config, error) {
 		PushProvider:               env("PUSH_PROVIDER", ""),
 		FCMCredentialsJSON:         env("FCM_CREDENTIALS_JSON", ""),
 		FCMProjectID:               env("FCM_PROJECT_ID", ""),
+		WebFormSecret:              env("WEB_FORM_SECRET", ""),
 		FonnteToken:                env("FONNTE_TOKEN", ""),
 		WAAllowlist:                env("WA_ALLOWLIST", ""),
 		WAWebhookSecret:            env("WA_WEBHOOK_SECRET", ""),

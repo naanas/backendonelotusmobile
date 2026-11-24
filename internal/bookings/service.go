@@ -368,6 +368,9 @@ type CreateInput struct {
 	Note         *string
 	// PreferredStaffID: terapis pilihan pasien (opsional).
 	PreferredStaffID *uuid.UUID
+	// ManualConfirm: booking klinik pasien terdaftar tetap `pending` menunggu konfirmasi klinik
+	// (form web saat pembayaran online nonaktif).
+	ManualConfirm bool
 }
 
 // Create: booking baru (website tanpa akun, atau pasien).
@@ -401,7 +404,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (db.Booking, error
 	}
 	_, _ = s.d.ConfigValue(ctx, "booking_rules", &rules)
 
-	autoConfirm := in.LocationType == "clinic" && in.PatientID != nil
+	autoConfirm := in.LocationType == "clinic" && in.PatientID != nil && !in.ManualConfirm
 	var sessView *sessions.View
 	if autoConfirm {
 		if rules.MaxActive > 0 {

@@ -41,6 +41,7 @@ import (
 	"github.com/onelotuspt/api/internal/settings"
 	"github.com/onelotuspt/api/internal/staff"
 	"github.com/onelotuspt/api/internal/uploads"
+	"github.com/onelotuspt/api/internal/webform"
 )
 
 // Services: semua service modul yang dipakai handler.
@@ -64,6 +65,7 @@ type Services struct {
 	Exercises   *exercises.Service
 	PatientApp  *patientapp.Service
 	Geo         *geo.Service
+	WebForm     *webform.Service
 }
 
 // Server mengimplementasikan api.StrictServerInterface. Method yang belum ada di sini
@@ -118,6 +120,16 @@ func NewRouter(d *app.Deps, svc Services, bus *events.Bus, waSecret string, moun
 		// Di luar spec: saran alamat (ketik) & alamat dari GPS — form alamat home visit (PS-19).
 		r.Get("/v1/geo/search", s.geoSearch)
 		r.Get("/v1/geo/reverse", s.geoReverse)
+		// Di luar spec: formulir booking website tanpa login (pengganti Google Form) + toggle bayar online (owner).
+		r.Get("/v1/public/booking-form", s.webFormInfo)
+		r.Get("/v1/public/booking-form/products", s.webFormProducts)
+		r.Get("/v1/public/booking-form/slots", s.webFormSlots)
+		r.Get("/v1/public/booking-form/payment-channels", s.webFormChannels)
+		r.Post("/v1/public/booking-form", s.webFormSubmit)
+		r.Get("/v1/public/booking-form/invoices/{id}", s.webFormInvoice)
+		r.Post("/v1/public/booking-form/invoices/{id}/pay", s.webFormPay)
+		r.Get("/v1/settings/web-booking", s.webBookingSettings)
+		r.Put("/v1/settings/web-booking", s.webBookingSettings)
 		// Webhook Dupay Orchestrator
 		r.Post("/v1/webhooks/payments/dupay", s.webhookDupay)
 	})

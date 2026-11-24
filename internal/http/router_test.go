@@ -23,6 +23,14 @@ func TestRouterHomeVisitRoutes(t *testing.T) {
 		"POST /v1/patient/bookings/{id}/accept-proposal": false,
 		"GET /v1/geo/search":                             false,
 		"GET /v1/geo/reverse":                            false,
+		"GET /v1/public/booking-form":                    false,
+		"GET /v1/public/booking-form/products":           false,
+		"GET /v1/public/booking-form/slots":              false,
+		"GET /v1/public/booking-form/payment-channels":   false,
+		"POST /v1/public/booking-form":                   false,
+		"GET /v1/public/booking-form/invoices/{id}":      false,
+		"POST /v1/public/booking-form/invoices/{id}/pay": false,
+		"PUT /v1/settings/web-booking":                   false,
 		"GET /v1/bookings/{id}/home-visit":               false,
 	}
 	_ = chi.Walk(routes, func(method, route string, _ nethttp.Handler, _ ...func(nethttp.Handler) nethttp.Handler) error {

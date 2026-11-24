@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"log"
 	"net/http"
 	"os"
@@ -46,6 +47,7 @@ import (
 	"github.com/onelotuspt/api/internal/storage"
 	uploadsvc "github.com/onelotuspt/api/internal/uploads"
 	"github.com/onelotuspt/api/internal/webauth"
+	"github.com/onelotuspt/api/internal/webform"
 )
 
 func main() {
@@ -248,6 +250,8 @@ func main() {
 		Exercises:   exerciseService,
 		PatientApp:  patientAppService,
 		Geo:         geo.New(),
+		WebForm: webform.New(deps, patientService, bookingService, sessionService, billingService,
+			webFormKey(cfg.WebFormSecret, cfg.JWTPrivateKey+cfg.JWTSecret)),
 	}, bus, cfg.WAWebhookSecret, map[string]http.Handler{"/api": r})
 
 	// Job terjadwal (§15) di dalam proses.
@@ -348,4 +352,14 @@ func bootstrapAdmin(ctx context.Context, repo *repository.Repository, cfg *confi
 	}
 	log.Printf("created default admin: %s", cfg.AdminEmail)
 	return nil
+}
+
+// webFormKey: kunci HMAC token halaman bayar form web. Tanpa WEB_FORM_SECRET diturunkan dari kunci JWT
+// (berbeda dari kunci JWT itu sendiri, jadi token form tidak bisa dipakai sebagai token login).
+func webFormKey(secret, jwt string) []byte {
+	if secret != "" {
+		return []byte(secret)
+	}
+	sum := sha256.Sum256([]byte("onelotus-webform:" + jwt))
+	return sum[:]
 }

@@ -844,6 +844,22 @@ func (s *Service) requestApproval(ctx context.Context, q *db.Queries, t db.Appro
 }
 
 // PatientInvoices: tagihan milik pasien (aplikasi pasien, PS-13), tanpa draft.
+// PatientInvoice: satu tagihan milik pasien yang sedang dilayani (halaman bayar form web).
+func (s *Service) PatientInvoice(ctx context.Context, id uuid.UUID) (*Detail, error) {
+	p := principal.From(ctx)
+	if !p.IsPatient() || p.PatientID == nil {
+		return nil, apperr.Forbidden("")
+	}
+	inv, err := s.d.Q.GetInvoice(ctx, id)
+	if app.IsNoRows(err) || (err == nil && inv.PatientID != *p.PatientID) {
+		return nil, apperr.NotFound("Tagihan tidak ditemukan.")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.detail(ctx, s.d.Q, inv)
+}
+
 func (s *Service) PatientInvoices(ctx context.Context, status *string) ([]*Detail, error) {
 	p := principal.From(ctx)
 	if !p.IsPatient() || p.PatientID == nil {
