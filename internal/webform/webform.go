@@ -451,7 +451,7 @@ func (s *Service) patientFor(ctx context.Context, in patients.Input) (uuid.UUID,
 // ---- unggah rontgen ----
 
 // MaxFiles: jumlah file rontgen per kiriman form.
-const MaxFiles = 3
+const MaxFiles = uploads.MaxIntakeFiles
 
 type Upload struct {
 	ID    uuid.UUID `json:"id"`

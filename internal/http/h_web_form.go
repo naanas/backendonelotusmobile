@@ -361,3 +361,47 @@ func (s *Server) writeAttachments(w nethttp.ResponseWriter, r *nethttp.Request, 
 	}
 	writeData(w, out)
 }
+
+// PUT /v1/patient/intake-files — rontgen dari aplikasi pasien (isi mentah, maks. 8 MB), dienkripsi sebelum disimpan.
+func (s *Server) patientIntakeUpload(w nethttp.ResponseWriter, r *nethttp.Request) {
+	if !signedIn(w, r) {
+		return
+	}
+	data, err := io.ReadAll(nethttp.MaxBytesReader(w, r.Body, uploads.IntakeMaxBytes))
+	if err != nil {
+		apperr.Write(w, r, apperr.Field("file", "Ukuran file maksimal 8 MB."))
+		return
+	}
+	a, err := s.svc.Uploads.PatientUpload(r.Context(), r.Header.Get("Content-Type"), data)
+	if err != nil {
+		apperr.Write(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(nethttp.StatusCreated)
+	_ = json.NewEncoder(w).Encode(map[string]any{"data": attachmentOut(a)})
+}
+
+// POST /v1/patient/bookings/{id}/intake-files {ids: [...]} — kaitkan rontgen yang sudah diunggah ke booking.
+func (s *Server) patientAttachIntake(w nethttp.ResponseWriter, r *nethttp.Request) {
+	if !signedIn(w, r) {
+		return
+	}
+	id, ok := uuidParam(w, r, chi.URLParam(r, "id"), "id")
+	if !ok {
+		return
+	}
+	var b struct {
+		IDs []uuid.UUID `json:"ids"`
+	}
+	if err := json.NewDecoder(nethttp.MaxBytesReader(w, r.Body, 4<<10)).Decode(&b); err != nil {
+		apperr.Write(w, r, apperr.ErrBadRequest)
+		return
+	}
+	n, err := s.svc.Uploads.ClaimPatientIntake(r.Context(), id, b.IDs)
+	if err != nil {
+		apperr.Write(w, r, err)
+		return
+	}
+	writeData(w, map[string]any{"attached": n})
+}

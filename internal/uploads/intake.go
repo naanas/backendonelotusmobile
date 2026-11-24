@@ -28,6 +28,20 @@ var intakeMimes = map[string]bool{"image/jpeg": true, "image/png": true, "image/
 // PublicUpload: simpan satu file rontgen dari form web. Lampiran belum punya pemilik (owner_id = id sendiri)
 // sampai form dikirim (ClaimIntake); yang tidak pernah diklaim dihapus oleh CleanupIntake.
 func (s *Service) PublicUpload(ctx context.Context, mime string, data []byte) (db.Attachment, error) {
+	return s.intakeUpload(ctx, mime, data, db.SubjectTypePublic, nil)
+}
+
+// PatientUpload: rontgen dari aplikasi pasien saat booking (diklaim ke booking milik pasien itu sendiri).
+func (s *Service) PatientUpload(ctx context.Context, mime string, data []byte) (db.Attachment, error) {
+	p := principal.From(ctx)
+	if !p.IsPatient() || p.PatientID == nil {
+		return db.Attachment{}, apperr.Forbidden("")
+	}
+	id := p.ID
+	return s.intakeUpload(ctx, mime, data, db.SubjectTypePatient, &id)
+}
+
+func (s *Service) intakeUpload(ctx context.Context, mime string, data []byte, byType db.SubjectType, by *uuid.UUID) (db.Attachment, error) {
 	if err := s.ready(); err != nil {
 		return db.Attachment{}, err
 	}
@@ -52,7 +66,7 @@ func (s *Service) PublicUpload(ctx context.Context, mime string, data []byte) (d
 	}
 	_, err = s.d.Q.CreateAttachment(ctx, db.CreateAttachmentParams{ID: id, OwnerType: db.AttachmentOwnerIntake, OwnerID: id,
 		Kind: db.AttachmentKindXray, StoragePath: clinicalBucketName + "/" + object, Mime: mime, SizeBytes: int64(len(data)),
-		UploadedByType: db.SubjectTypePublic})
+		UploadedByType: byType, UploadedBy: by})
 	if err != nil {
 		_ = s.st.Delete(context.WithoutCancel(ctx), clinicalBucketName, object)
 		return db.Attachment{}, err
@@ -60,13 +74,36 @@ func (s *Service) PublicUpload(ctx context.Context, mime string, data []byte) (d
 	return s.d.Q.MarkAttachment(ctx, db.MarkAttachmentParams{ID: id, Status: db.UploadStatusUploaded})
 }
 
-// ClaimIntake: kaitkan unggahan (yang tokennya sudah diverifikasi pemanggil) ke booking.
+// ClaimIntake: kaitkan unggahan form web (token sudah diverifikasi pemanggil) ke booking.
 func (s *Service) ClaimIntake(ctx context.Context, ids []uuid.UUID, bookingID uuid.UUID) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	_, err := s.d.Q.ClaimIntakeAttachments(ctx, ids, bookingID)
+	_, err := s.d.Q.ClaimIntakeAttachments(ctx, ids, bookingID, db.SubjectTypePublic, nil)
 	return err
+}
+
+// MaxIntakeFiles: jumlah rontgen per booking (form web & aplikasi pasien).
+const MaxIntakeFiles = 3
+
+// ClaimPatientIntake: aplikasi pasien mengaitkan unggahannya sendiri ke booking miliknya.
+func (s *Service) ClaimPatientIntake(ctx context.Context, bookingID uuid.UUID, ids []uuid.UUID) (int64, error) {
+	p := principal.From(ctx)
+	if !p.IsPatient() || p.PatientID == nil {
+		return 0, apperr.Forbidden("")
+	}
+	if len(ids) == 0 || len(ids) > MaxIntakeFiles {
+		return 0, apperr.Field("ids", "Pilih 1–3 file rontgen.")
+	}
+	_, pid, err := s.d.Q.BookingOwner(ctx, bookingID)
+	if app.IsNoRows(err) || (err == nil && (pid == nil || *pid != *p.PatientID)) {
+		return 0, apperr.NotFound("Booking tidak ditemukan.")
+	}
+	if err != nil {
+		return 0, err
+	}
+	acc := p.ID
+	return s.d.Q.ClaimIntakeAttachments(ctx, ids, bookingID, db.SubjectTypePatient, &acc)
 }
 
 // BookingAttachments: file dari form web untuk sebuah booking (staf cabang booking itu).

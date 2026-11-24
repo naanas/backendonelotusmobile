@@ -13,11 +13,13 @@ import (
 )
 
 const claimIntakeAttachments = `UPDATE attachments SET owner_id = $2
-WHERE id = ANY($1::uuid[]) AND owner_type = 'intake' AND owner_id = id AND uploaded_by_type = 'public' AND status = 'uploaded'`
+WHERE id = ANY($1::uuid[]) AND owner_type = 'intake' AND owner_id = id AND status = 'uploaded'
+  AND uploaded_by_type = $3 AND uploaded_by IS NOT DISTINCT FROM $4`
 
-// ClaimIntakeAttachments: kaitkan unggahan form web ke booking. Hanya unggahan yang belum diklaim.
-func (q *Queries) ClaimIntakeAttachments(ctx context.Context, ids []uuid.UUID, bookingID uuid.UUID) (int64, error) {
-	tag, err := q.db.Exec(ctx, claimIntakeAttachments, ids, bookingID)
+// ClaimIntakeAttachments: kaitkan unggahan ke booking. Hanya unggahan yang belum diklaim dan diunggah oleh
+// pengunggah yang sama (form web: public/nil; aplikasi pasien: patient/id akun).
+func (q *Queries) ClaimIntakeAttachments(ctx context.Context, ids []uuid.UUID, bookingID uuid.UUID, byType SubjectType, by *uuid.UUID) (int64, error) {
+	tag, err := q.db.Exec(ctx, claimIntakeAttachments, ids, bookingID, byType, by)
 	if err != nil {
 		return 0, err
 	}

@@ -129,6 +129,8 @@ func NewRouter(d *app.Deps, svc Services, bus *events.Bus, waSecret string, moun
 		r.Post("/v1/public/booking-form", s.webFormSubmit)
 		r.Post("/v1/public/booking-form/uploads", s.webFormUpload)
 		r.Get("/v1/bookings/{id}/attachments", s.bookingAttachments)
+		r.Put("/v1/patient/intake-files", s.patientIntakeUpload)
+		r.Post("/v1/patient/bookings/{id}/intake-files", s.patientAttachIntake)
 		r.Get("/v1/sessions/{id}/intake-attachments", s.sessionIntakeAttachments)
 		r.Get("/v1/public/booking-form/invoices/{id}", s.webFormInvoice)
 		r.Post("/v1/public/booking-form/invoices/{id}/pay", s.webFormPay)

@@ -31,6 +31,8 @@ func TestRouterHomeVisitRoutes(t *testing.T) {
 		"POST /v1/public/booking-form":                   false,
 		"POST /v1/public/booking-form/uploads":           false,
 		"GET /v1/bookings/{id}/attachments":              false,
+		"PUT /v1/patient/intake-files":                   false,
+		"POST /v1/patient/bookings/{id}/intake-files":    false,
 		"GET /v1/sessions/{id}/intake-attachments":       false,
 		"GET /v1/public/booking-form/invoices/{id}":      false,
 		"POST /v1/public/booking-form/invoices/{id}/pay": false,
