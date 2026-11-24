@@ -30,6 +30,7 @@ import (
 	"github.com/onelotuspt/api/internal/exercises"
 	"github.com/onelotuspt/api/internal/geo"
 	"github.com/onelotuspt/api/internal/http/api"
+	"github.com/onelotuspt/api/internal/klinik"
 	"github.com/onelotuspt/api/internal/notify"
 	"github.com/onelotuspt/api/internal/patientapp"
 	"github.com/onelotuspt/api/internal/patients"
@@ -66,6 +67,8 @@ type Services struct {
 	PatientApp  *patientapp.Service
 	Geo         *geo.Service
 	WebForm     *webform.Service
+	// Klinik: menu staf versi Laravel (Data Pasien, Rekap, Formulir, Export, User Management) di /v1/klinik.
+	Klinik *klinik.Service
 }
 
 // Server mengimplementasikan api.StrictServerInterface. Method yang belum ada di sini
@@ -84,6 +87,7 @@ var _ api.StrictServerInterface = (*Server)(nil)
 
 // NewRouter: /v1/* (API aplikasi) + mount lain (mis. website di /api).
 func NewRouter(d *app.Deps, svc Services, bus *events.Bus, waSecret string, mounts map[string]nethttp.Handler) nethttp.Handler {
+	klinik.AuthErr = func(ctx context.Context) error { err, _ := ctx.Value(authErrKey{}).(error); return err }
 	s := &Server{d: d, svc: svc, Bus: bus, WhatsAppWebhookSecret: waSecret}
 	r := chi.NewRouter()
 	r.Use(requestMeta, recoverer, accessLog, keepPatchBody, keepWebhookBody)
@@ -138,6 +142,10 @@ func NewRouter(d *app.Deps, svc Services, bus *events.Bus, waSecret string, moun
 		r.Put("/v1/settings/web-booking", s.webBookingSettings)
 		// Webhook Dupay Orchestrator
 		r.Post("/v1/webhooks/payments/dupay", s.webhookDupay)
+		// Menu staf versi Laravel (admin & terapis).
+		if svc.Klinik != nil {
+			r.Route("/v1/klinik", svc.Klinik.Routes)
+		}
 	})
 	r.NotFound(func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		apperr.Write(w, r, apperr.NotFound("Alamat API tidak dikenal."))

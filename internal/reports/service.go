@@ -180,7 +180,7 @@ func (s *Service) Summary(ctx context.Context, r Range) (*Summary, error) {
 	if err := s.d.Pool.QueryRow(ctx, `WITH cur AS (SELECT DISTINCT patient_id FROM sessions WHERE branch_id = $1 AND status = 'completed'
 			AND scheduled_start >= $2 AND scheduled_start < $3)
 		SELECT count(*), count(*) FILTER (WHERE EXISTS (SELECT 1 FROM sessions s2 WHERE s2.patient_id = cur.patient_id AND s2.status = 'completed'
-			AND s2.scheduled_start < $2) OR EXISTS (SELECT 1 FROM legacy_records lr WHERE lr.patient_id = cur.patient_id)) FROM cur`,
+			AND s2.scheduled_start < $2) OR EXISTS (SELECT 1 FROM pemeriksaan lr WHERE lr.patient_id = cur.patient_id)) FROM cur`,
 		r.Branch, a, b).Scan(&total, &returning); err != nil {
 		return nil, err
 	}
@@ -219,7 +219,7 @@ func (s *Service) Summary(ctx context.Context, r Range) (*Summary, error) {
 	if err := s.d.Pool.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM patients p WHERE NOT p.is_archived AND p.merged_into_id IS NULL AND (p.home_branch_id = $1 OR p.home_branch_id IS NULL)
 		  AND greatest((SELECT max(scheduled_start) FROM sessions s WHERE s.patient_id = p.id AND s.status = 'completed'),
-		               (SELECT max(record_date)::timestamptz FROM legacy_records l WHERE l.patient_id = p.id)) BETWEEN now() - interval '90 days' AND now() - interval '30 days'),
+		               (SELECT max(record_date)::timestamptz FROM pemeriksaan l WHERE l.patient_id = p.id)) BETWEEN now() - interval '90 days' AND now() - interval '30 days'),
 		(SELECT count(*) FROM invoices WHERE branch_id = $1 AND status IN ('unpaid','awaiting_payment','partially_paid') AND balance > 0 AND issued_at < now() - interval '7 days'),
 		(SELECT coalesce(sum(balance),0) FROM invoices WHERE branch_id = $1 AND status IN ('unpaid','awaiting_payment','partially_paid') AND balance > 0 AND issued_at < now() - interval '7 days'),
 		(SELECT count(*) FROM cash_closings WHERE branch_id = $1 AND difference <> 0 AND business_date >= $2::date AND business_date <= $3::date),
@@ -373,9 +373,9 @@ func (s *Service) Report(ctx context.Context, name string, r Range, groupBy stri
 			   WHERE se.branch_id = $1 AND se.status = 'completed' AND se.scheduled_start >= $2 AND se.scheduled_start < $3 GROUP BY 1, 2)
 			 SELECT month, count(*)::bigint,
 			   count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM sessions s2 WHERE s2.patient_id = m.patient_id AND s2.status = 'completed' AND s2.scheduled_start < m.first_in_month)
-			                    AND NOT EXISTS (SELECT 1 FROM legacy_records lr WHERE lr.patient_id = m.patient_id))::bigint,
+			                    AND NOT EXISTS (SELECT 1 FROM pemeriksaan lr WHERE lr.patient_id = m.patient_id))::bigint,
 			   count(*) FILTER (WHERE EXISTS (SELECT 1 FROM sessions s2 WHERE s2.patient_id = m.patient_id AND s2.status = 'completed' AND s2.scheduled_start < m.first_in_month)
-			                    OR EXISTS (SELECT 1 FROM legacy_records lr WHERE lr.patient_id = m.patient_id))::bigint
+			                    OR EXISTS (SELECT 1 FROM pemeriksaan lr WHERE lr.patient_id = m.patient_id))::bigint
 			 FROM m GROUP BY month ORDER BY month`, r.Branch, a, b)
 	case "home_visit":
 		return s.query(ctx, []Column{{"therapist", "Terapis", "text"}, {"visits", "Kunjungan", "number"}, {"cancelled_on_site", "Batal di lokasi", "number"},

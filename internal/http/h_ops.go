@@ -225,7 +225,7 @@ func (s *Server) bookingOut(ctx context.Context, b bookings.Item) api.Booking {
 		Name *string             `json:"name,omitempty"`
 	}{Id: ptr(b.ServiceID), Name: ptr(b.ServiceName)}
 	if b.PatientID != nil && b.PatientName != nil {
-		out.Patient = ptr(s.listItem(ctx, listItemSrc{ID: *b.PatientID, Number: deref(b.PatientNumber), Name: *b.PatientName,
+		out.Patient = ptr(s.listItem(ctx, listItemSrc{ID: *b.PatientID, Number: b.PatientNumber, Name: *b.PatientName,
 			BirthDate: b.PatientBirthDate, Gender: b.PatientGender.Gender, Phone: b.PatientPhone}))
 	}
 	if len(b.Guest) > 0 && string(b.Guest) != "null" {

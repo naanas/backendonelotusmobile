@@ -2796,7 +2796,7 @@ type PackageUsage struct {
 
 type Patient struct {
 	ID               uuid.UUID
-	Number           int32
+	Number           *int32
 	LegacyID         *int64
 	Name             string
 	BirthDate        *time.Time

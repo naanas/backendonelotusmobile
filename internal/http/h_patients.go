@@ -60,7 +60,7 @@ func datePtr(t *time.Time) *openapi_types.Date {
 
 type listItemSrc struct {
 	ID          uuid.UUID
-	Number      int32
+	Number      *int32
 	Name        string
 	BirthDate   *time.Time
 	Gender      db.Gender
@@ -75,7 +75,7 @@ type listItemSrc struct {
 
 func (s *Server) listItem(ctx context.Context, x listItemSrc) api.PatientListItem {
 	g := api.PatientListItemGender(x.Gender)
-	out := api.PatientListItem{Id: x.ID, Number: int(x.Number), Name: x.Name, Age: age(x.BirthDate, s.d.Now()),
+	out := api.PatientListItem{Id: x.ID, Number: int(deref(x.Number)), Name: x.Name, Age: age(x.BirthDate, s.d.Now()),
 		Gender: &g, PhoneMasked: maskedPhone(ctx, x.Phone), IsArchived: ptr(x.Archived), HasUnpaid: x.HasUnpaid,
 		LastVisitAt: x.LastVisit}
 	if x.Injury != "" {
@@ -122,7 +122,7 @@ func f64(p *float32) *float64 {
 
 func patientOut(ctx context.Context, d *patients.Detail) api.Patient {
 	pt := d.Patient
-	out := api.Patient{Id: pt.ID, Number: int(pt.Number), Name: pt.Name, BirthDate: dateOf(pt.BirthDate),
+	out := api.Patient{Id: pt.ID, Number: int(deref(pt.Number)), Name: pt.Name, BirthDate: dateOf(pt.BirthDate),
 		BirthPlace: pt.BirthPlace, Gender: api.PatientGender(pt.Gender), Phone: pt.Phone, Address: pt.Address,
 		AddressLat: f32(pt.AddressLat), AddressLng: f32(pt.AddressLng), Occupation: pt.Occupation, Hobby: pt.Hobby,
 		ReferralSource: pt.ReferralSource, MedicalAlert: pt.MedicalAlert, HomeBranchId: pt.HomeBranchID,

@@ -9,7 +9,7 @@ FROM patients p
 LEFT JOIN LATERAL (
   SELECT greatest(
     (SELECT max(s.scheduled_start) FROM sessions s WHERE s.patient_id = p.id AND s.status = 'completed'),
-    (SELECT max(lr.record_date)::timestamptz FROM legacy_records lr WHERE lr.patient_id = p.id)) AS last_visit_at
+    (SELECT max(lr.record_date)::timestamptz FROM pemeriksaan lr WHERE lr.patient_id = p.id)) AS last_visit_at
 ) x ON true
 LEFT JOIN LATERAL (
   SELECT i.title FROM injuries i WHERE i.patient_id = p.id AND i.resolved_on IS NULL
@@ -94,7 +94,7 @@ RETURNING *;
 UPDATE patients SET merged_into_id = $2, is_archived = true, archived_at = now(), archived_by = $3 WHERE id = $1;
 
 -- name: ListLegacyRecords :many
-SELECT * FROM legacy_records WHERE patient_id = $1 ORDER BY record_date DESC NULLS LAST, id DESC;
+SELECT * FROM pemeriksaan WHERE patient_id = $1 ORDER BY record_date DESC NULLS LAST, id DESC;
 
 -- name: ListActiveInjuries :many
 SELECT * FROM injuries WHERE patient_id = $1 AND resolved_on IS NULL ORDER BY first_seen_on DESC;
@@ -132,5 +132,5 @@ ORDER BY ep.starts_on DESC LIMIT 1;
 -- name: LastVisit :one
 SELECT coalesce(greatest(
   (SELECT max(s.scheduled_start) FROM sessions s WHERE s.patient_id = $1 AND s.status = 'completed'),
-  (SELECT max(lr.record_date)::timestamptz FROM legacy_records lr WHERE lr.patient_id = $1)),
+  (SELECT max(lr.record_date)::timestamptz FROM pemeriksaan lr WHERE lr.patient_id = $1)),
   'epoch')::timestamptz;  -- epoch = belum pernah

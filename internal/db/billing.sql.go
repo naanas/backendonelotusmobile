@@ -1267,7 +1267,7 @@ type ListInvoicesRow struct {
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
 	Version              int32
-	PatientNumber        int32
+	PatientNumber        *int32
 	PatientName          string
 	PatientBirthDate     *time.Time
 	PatientGender        Gender
@@ -1466,7 +1466,7 @@ type ListReceivablesRow struct {
 	IssuedAt         *time.Time
 	CreatedAt        time.Time
 	PatientID        uuid.UUID
-	PatientNumber    int32
+	PatientNumber    *int32
 	PatientName      string
 	PatientBirthDate *time.Time
 	PatientGender    Gender

@@ -8,7 +8,7 @@ SELECT sqlc.embed(s), p.number AS patient_number, p.name AS patient_name, p.birt
        (sr.session_id IS NOT NULL AND sr.deleted_at IS NULL AND sr.pain_before IS NOT NULL AND sr.pain_after IS NOT NULL
         AND cardinality(sr.treatments) > 0)::bool AS record_complete,
        (NOT EXISTS (SELECT 1 FROM sessions s2 WHERE s2.patient_id = s.patient_id AND s2.status = 'completed' AND s2.id <> s.id)
-        AND NOT EXISTS (SELECT 1 FROM legacy_records lr WHERE lr.patient_id = s.patient_id))::bool AS is_new_patient
+        AND NOT EXISTS (SELECT 1 FROM pemeriksaan lr WHERE lr.patient_id = s.patient_id))::bool AS is_new_patient
 FROM sessions s
 JOIN patients p ON p.id = s.patient_id
 JOIN services sv ON sv.id = s.service_id
@@ -28,7 +28,7 @@ SELECT sqlc.embed(s), p.number AS patient_number, p.name AS patient_name, p.birt
        (sr.session_id IS NOT NULL AND sr.deleted_at IS NULL AND sr.pain_before IS NOT NULL AND sr.pain_after IS NOT NULL
         AND cardinality(sr.treatments) > 0)::bool AS record_complete,
        (NOT EXISTS (SELECT 1 FROM sessions s2 WHERE s2.patient_id = s.patient_id AND s2.status = 'completed' AND s2.id <> s.id)
-        AND NOT EXISTS (SELECT 1 FROM legacy_records lr WHERE lr.patient_id = s.patient_id))::bool AS is_new_patient
+        AND NOT EXISTS (SELECT 1 FROM pemeriksaan lr WHERE lr.patient_id = s.patient_id))::bool AS is_new_patient
 FROM sessions s
 JOIN patients p ON p.id = s.patient_id
 JOIN services sv ON sv.id = s.service_id

@@ -536,7 +536,7 @@ FROM patients p
 WHERE p.merged_into_id IS NULL AND NOT p.is_archived AND p.phone IS NOT NULL
   AND greatest(
     (SELECT max(s.scheduled_start) FROM sessions s WHERE s.patient_id = p.id AND s.status = 'completed'),
-    (SELECT max(lr.record_date)::timestamptz FROM legacy_records lr WHERE lr.patient_id = p.id)) < now() - make_interval(days => $1::int)
+    (SELECT max(lr.record_date)::timestamptz FROM pemeriksaan lr WHERE lr.patient_id = p.id)) < now() - make_interval(days => $1::int)
   AND ($2::uuid IS NULL OR p.home_branch_id = $2::uuid)
 ORDER BY p.number LIMIT 2000
 `
@@ -548,7 +548,7 @@ type SegmentInactiveParams struct {
 
 type SegmentInactiveRow struct {
 	ID          uuid.UUID
-	Number      int32
+	Number      *int32
 	Name        string
 	BirthDate   *time.Time
 	Gender      Gender
@@ -603,7 +603,7 @@ type SegmentPackageLowParams struct {
 
 type SegmentPackageLowRow struct {
 	ID          uuid.UUID
-	Number      int32
+	Number      *int32
 	Name        string
 	BirthDate   *time.Time
 	Gender      Gender
@@ -652,7 +652,7 @@ ORDER BY p.number LIMIT 2000
 
 type SegmentReceivablesRow struct {
 	ID          uuid.UUID
-	Number      int32
+	Number      *int32
 	Name        string
 	BirthDate   *time.Time
 	Gender      Gender

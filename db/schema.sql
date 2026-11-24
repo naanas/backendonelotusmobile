@@ -221,11 +221,11 @@ CREATE TABLE public.otp_codes (
 CREATE INDEX ON public.otp_codes (phone, created_at DESC);
 
 -- [8/20] patients: Data profil utama pasien (identitas, kontak, TB/BB, pekerjaan, hobi, catatan alergi/medis).
-CREATE SEQUENCE public.patient_number_seq START 1;
 
 CREATE TABLE public.patients (
   id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  number             int NOT NULL UNIQUE DEFAULT nextval('public.patient_number_seq'),
+  -- Nomor pasien (Laravel: nomor). NULL = pendaftaran form web / aplikasi belum disetujui terapis/admin.
+  number             int UNIQUE,
   legacy_id          bigint UNIQUE,
   name               text NOT NULL CHECK (legacy_id IS NOT NULL OR length(name) BETWEEN 2 AND 100),
   birth_date         date CHECK (birth_date <= current_date AND birth_date > current_date - interval '120 years'),
@@ -351,6 +351,9 @@ CREATE TABLE public.bookings (
   status              public.booking_status NOT NULL DEFAULT 'pending',
   reject_reason       text,
   dp_invoice_id       uuid,
+  intake              jsonb,       -- isian keluhan form web (menu Formulir)
+  approved_at         timestamptz, -- disetujui terapis/admin di menu Formulir
+  approved_by         uuid REFERENCES public.staff(id) ON DELETE SET NULL,
   session_id          uuid,
   responded_by        uuid REFERENCES public.staff(id) ON DELETE SET NULL,
   responded_at        timestamptz,
@@ -635,8 +638,9 @@ CREATE TABLE sys.session_record_revisions (
   at          timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE sys.legacy_records (
-  id              bigint PRIMARY KEY,
+-- Pemeriksaan (Laravel: perawatan). Data lama Laravel + pemeriksaan baru dari menu staf.
+CREATE TABLE public.pemeriksaan (
+  id              bigserial PRIMARY KEY,
   patient_id      uuid NOT NULL REFERENCES public.patients(id) ON DELETE CASCADE,
   record_date     date,
   complaint       text,
@@ -649,8 +653,13 @@ CREATE TABLE sys.legacy_records (
   conclusion      text,
   therapist_name  text,
   xray_url        text,
-  imported_at     timestamptz NOT NULL DEFAULT now()
+  booking_id      uuid REFERENCES public.bookings(id) ON DELETE SET NULL,
+  created_by      uuid REFERENCES public.staff(id) ON DELETE SET NULL,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  updated_at      timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX pemeriksaan_patient_idx ON public.pemeriksaan (patient_id, record_date DESC);
+CREATE INDEX pemeriksaan_date_idx ON public.pemeriksaan (record_date);
 
 CREATE TABLE sys.attachments (
   id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),

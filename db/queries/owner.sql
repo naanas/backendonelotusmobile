@@ -40,7 +40,7 @@ FROM patients p
 WHERE p.merged_into_id IS NULL AND NOT p.is_archived AND p.phone IS NOT NULL
   AND greatest(
     (SELECT max(s.scheduled_start) FROM sessions s WHERE s.patient_id = p.id AND s.status = 'completed'),
-    (SELECT max(lr.record_date)::timestamptz FROM legacy_records lr WHERE lr.patient_id = p.id)) < now() - make_interval(days => sqlc.arg(days)::int)
+    (SELECT max(lr.record_date)::timestamptz FROM pemeriksaan lr WHERE lr.patient_id = p.id)) < now() - make_interval(days => sqlc.arg(days)::int)
   AND (sqlc.narg(branch_id)::uuid IS NULL OR p.home_branch_id = sqlc.narg(branch_id)::uuid)
 ORDER BY p.number LIMIT 2000;
 

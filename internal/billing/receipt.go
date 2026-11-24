@@ -72,7 +72,7 @@ func (s *Service) createReceipt(ctx context.Context, q *db.Queries, inv db.Invoi
 	}
 	var snap Snapshot
 	snap.Branch.Name, snap.Branch.Address = br.Name, br.Address
-	snap.Patient.Name, snap.Patient.Number = pt.Name, pt.Number
+	snap.Patient.Name, snap.Patient.Number = pt.Name, deref(pt.Number)
 	snap.InvoiceNumber = deref(inv.Number)
 	snap.PointsEarned = earned
 	if inv.SessionID != nil {

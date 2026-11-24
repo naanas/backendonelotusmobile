@@ -76,10 +76,12 @@ var rolePerms = map[Role][]string{
 		PaymentsVerifyTransfer, RefundsCreate, CashClose, CashRead, ExportsCreate, SettingsManage,
 		StaffManage, AuditRead, TemplatesRead,
 	},
+	// Laravel: terapis (peran "user") membuka menu yang sama dengan admin kecuali User Management & nomor HP pasien.
+	// Izin sesi/booking dibutuhkan untuk menyetujui Formulir (booking yang menunggu langsung diterima).
 	Therapist: {
-		SessionsReadOwn, SessionsRequestMove, TransitionStartFinish, TransitionNoShow,
-		PatientsReadAssigned, RecordsWrite, RecordsReadFull, XrayRead, CommissionsReadOwn, ScheduleOwn,
-		TemplatesRead,
+		SessionsReadAll, SessionsWrite, SessionsRequestMove, TransitionArrive, TransitionStartFinish, TransitionNoShow,
+		TransitionCancel, PatientsRead, PatientsWrite, RecordsWrite, RecordsReadFull, XrayRead, CommissionsReadOwn,
+		ScheduleOwn, TemplatesRead,
 	},
 	Cashier: {
 		SessionsReadAll, SessionsWrite, TransitionArrive, TransitionNoShow, TransitionCancel,

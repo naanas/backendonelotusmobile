@@ -155,7 +155,7 @@ type DuplicateCandidatesParams struct {
 
 type DuplicateCandidatesRow struct {
 	ID         uuid.UUID
-	Number     int32
+	Number     *int32
 	Name       string
 	BirthDate  *time.Time
 	Gender     Gender
@@ -309,7 +309,7 @@ func (q *Queries) InsertConsent(ctx context.Context, arg InsertConsentParams) er
 const lastVisit = `-- name: LastVisit :one
 SELECT coalesce(greatest(
   (SELECT max(s.scheduled_start) FROM sessions s WHERE s.patient_id = $1 AND s.status = 'completed'),
-  (SELECT max(lr.record_date)::timestamptz FROM legacy_records lr WHERE lr.patient_id = $1)),
+  (SELECT max(lr.record_date)::timestamptz FROM pemeriksaan lr WHERE lr.patient_id = $1)),
   'epoch')::timestamptz
 `
 
@@ -387,7 +387,7 @@ func (q *Queries) ListActiveInjuries(ctx context.Context, patientID uuid.UUID) (
 }
 
 const listLegacyRecords = `-- name: ListLegacyRecords :many
-SELECT id, patient_id, record_date, complaint, cause, injury_duration, analysis, treatment, area, calming_area, conclusion, therapist_name, xray_url, imported_at FROM legacy_records WHERE patient_id = $1 ORDER BY record_date DESC NULLS LAST, id DESC
+SELECT id, patient_id, record_date, complaint, cause, injury_duration, analysis, treatment, area, calming_area, conclusion, therapist_name, xray_url, created_at FROM pemeriksaan WHERE patient_id = $1 ORDER BY record_date DESC NULLS LAST, id DESC
 `
 
 func (q *Queries) ListLegacyRecords(ctx context.Context, patientID uuid.UUID) ([]LegacyRecord, error) {
@@ -489,7 +489,7 @@ FROM patients p
 LEFT JOIN LATERAL (
   SELECT greatest(
     (SELECT max(s.scheduled_start) FROM sessions s WHERE s.patient_id = p.id AND s.status = 'completed'),
-    (SELECT max(lr.record_date)::timestamptz FROM legacy_records lr WHERE lr.patient_id = p.id)) AS last_visit_at
+    (SELECT max(lr.record_date)::timestamptz FROM pemeriksaan lr WHERE lr.patient_id = p.id)) AS last_visit_at
 ) x ON true
 LEFT JOIN LATERAL (
   SELECT i.title FROM injuries i WHERE i.patient_id = p.id AND i.resolved_on IS NULL
@@ -539,7 +539,7 @@ type ListPatientsParams struct {
 
 type ListPatientsRow struct {
 	ID               uuid.UUID
-	Number           int32
+	Number           *int32
 	Name             string
 	BirthDate        *time.Time
 	Gender           Gender

@@ -568,7 +568,7 @@ var mergeFields = map[string]func(dst, src *db.Patient){
 
 // Tabel yang menunjuk pasien dan dipindah ke pasien tujuan saat gabung.
 var mergeRefs = []string{
-	"sessions", "invoices", "injuries", "consents", "legacy_records", "package_ownerships", "points_ledger",
+	"sessions", "invoices", "injuries", "consents", "pemeriksaan", "package_ownerships", "points_ledger",
 	"bookings", "patient_addresses", "exercise_programs", "voucher_redemptions",
 }
 
@@ -603,7 +603,7 @@ func (s *Service) Merge(ctx context.Context, targetID, sourceID uuid.UUID, keep 
 				return err
 			}
 			if pt.MergedIntoID != nil {
-				return apperr.Conflict("conflict", "Pasien #"+strconv.Itoa(int(pt.Number))+" sudah digabung sebelumnya.")
+				return apperr.Conflict("conflict", "Pasien #"+strconv.Itoa(int(deref(pt.Number)))+" sudah digabung sebelumnya.")
 			}
 			locked[id] = pt
 		}
@@ -671,7 +671,7 @@ func (s *Service) LegacyRecords(ctx context.Context, id uuid.UUID) ([]db.LegacyR
 	if err != nil {
 		return nil, err
 	}
-	if err := app.Audit(ctx, s.d.Q, app.AuditEntry{Action: "view", ObjectType: "legacy_records", ObjectID: id.String(),
+	if err := app.Audit(ctx, s.d.Q, app.AuditEntry{Action: "view", ObjectType: "pemeriksaan", ObjectID: id.String(),
 		PatientID: &id, BranchID: &p.BranchID}); err != nil {
 		return nil, err
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"github.com/onelotuspt/api/internal/klinik"
 	"log"
 	"net/http"
 	"os"
@@ -253,6 +254,7 @@ func main() {
 		Geo:         geo.New(),
 		WebForm: webform.New(deps, patientService, bookingService, sessionService, billingService, uploadService,
 			webFormKey(cfg.WebFormSecret, cfg.JWTPrivateKey+cfg.JWTSecret)),
+		Klinik: klinik.New(deps, bookingService),
 	}, bus, cfg.WAWebhookSecret, map[string]http.Handler{"/api": r})
 
 	// Job terjadwal (§15) di dalam proses.

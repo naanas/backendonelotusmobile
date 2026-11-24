@@ -397,6 +397,12 @@ func (s *Service) Submit(ctx context.Context, in Input) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Isian keluhan disimpan terpisah untuk menu Formulir staf (diisi ke Tambah Pemeriksaan setelah disetujui).
+	intake, _ := json.Marshal(map[string]string{"keluhan": strings.TrimSpace(in.Complaint), "penyebab": strings.TrimSpace(in.Cause),
+		"lama_cedera": strings.TrimSpace(in.Since), "rontgen": strings.TrimSpace(in.XRay), "catatan": strings.TrimSpace(in.Note)})
+	if _, err := s.d.Pool.Exec(ctx, `UPDATE bookings SET intake = $2 WHERE id = $1`, bk.ID, intake); err != nil {
+		slog.Warn("simpan isian keluhan form web gagal", "booking", bk.ID, "err", err)
+	}
 	if err := s.uploads.ClaimIntake(ctx, files, bk.ID); err != nil {
 		// Booking sudah tercatat; file bisa diminta ulang oleh klinik. Jangan gagalkan kiriman pasien.
 		slog.Warn("kaitkan rontgen form web gagal", "booking", bk.ID, "err", err)
