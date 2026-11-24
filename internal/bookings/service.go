@@ -488,24 +488,19 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (db.Booking, error
 				return err
 			}
 		}
-		cashiers, err := q.StaffIDsWithRole(ctx, db.StaffIDsWithRoleParams{Role: db.StaffRoleCashier, BranchID: &br.ID})
-		if err != nil {
-			return err
-		}
 		name := in.GuestName
 		if pid != nil {
 			if pt, err := q.GetPatient(ctx, *pid); err == nil {
 				name = pt.Name
 			}
 		}
-		title := "Booking baru"
-		if sessView != nil {
-			title = "Jadwal klinik baru"
-		}
-		if err := notify.Staff(ctx, q, cashiers, notify.Message{Type: "booking.new", Title: title,
-			Body:     name + " · " + svc.Name + " · " + in.Start.In(sessions.Jakarta).Format("02/01 15:04"),
-			DeepLink: "onelotus://bookings/" + out.ID.String(), Data: map[string]any{"booking_id": out.ID}}); err != nil {
-			return err
+		// Booking yang masih menunggu (tanpa sesi & tagihan) langsung masuk menu Formulir → beri tahu admin & terapis.
+		// Yang langsung terjadwal dengan tagihan diberi tahu setelah lunas (billing).
+		if sessView == nil && (in.Source == db.BookingSourceWebsite || in.Source == db.BookingSourcePatientApp) {
+			if err := notify.FormulirBaru(ctx, q, br.ID, out.ID, string(in.Source), name, svc.Name,
+				in.Start.In(sessions.Jakarta).Format("02/01 15:04"), false); err != nil {
+				return err
+			}
 		}
 		return app.Audit(ctx, q, app.AuditEntry{Action: "create", ObjectType: "booking", ObjectID: out.ID.String(), BranchID: &br.ID,
 			PatientID: pid, ActorType: map[bool]string{true: "public", false: ""}[in.Source == db.BookingSourceWebsite]})

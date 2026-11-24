@@ -36,7 +36,7 @@ func New(d *app.Deps, b *bookings.Service, u *uploads.Service) *Service {
 
 // Routes dipasang di /v1/klinik (di dalam middleware autentikasi router utama).
 func (s *Service) Routes(r chi.Router) {
-	r.Use(staffOnly)
+	r.Use(staffOnly, withETag)
 	r.Get("/pasien", s.pasienList)
 	r.Post("/pasien", s.pasienCreate)
 	r.Get("/pasien/{id}", s.pasienDetail)
@@ -160,6 +160,19 @@ func intParam(w http.ResponseWriter, r *http.Request, notFound string) (int64, b
 		return 0, false
 	}
 	return id, true
+}
+
+// paging: ?page= (mulai 1) & ?per_page= (1–100).
+func paging(r *http.Request, def int) (page, per int) {
+	page, _ = strconv.Atoi(r.URL.Query().Get("page"))
+	per, _ = strconv.Atoi(r.URL.Query().Get("per_page"))
+	if page < 1 {
+		page = 1
+	}
+	if per < 1 || per > 100 {
+		per = def
+	}
+	return page, per
 }
 
 // ---- nilai ----

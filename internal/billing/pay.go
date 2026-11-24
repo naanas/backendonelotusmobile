@@ -430,6 +430,20 @@ func (s *Service) afterPaid(ctx context.Context, q *db.Queries, inv db.Invoice) 
 			return err
 		}
 	}
+	// Booking form web / aplikasi yang baru lunas → masuk menu Formulir → beri tahu admin & terapis.
+	if inv.SessionID != nil {
+		if fb, err := q.FormulirBookingOfSession(ctx, *inv.SessionID); err == nil {
+			when := ""
+			if v, err := q.GetSessionView(ctx, *inv.SessionID); err == nil {
+				when = v.Session.ScheduledStart.In(jakartaTZ).Format("02/01 15:04")
+			}
+			if err := notify.FormulirBaru(ctx, q, fb.BranchID, fb.ID, fb.Source, fb.PatientName, fb.ServiceName, when, true); err != nil {
+				return err
+			}
+		} else if !app.IsNoRows(err) {
+			return err
+		}
+	}
 	cashiers, err := q.StaffIDsWithRole(ctx, db.StaffIDsWithRoleParams{Role: db.StaffRoleCashier, BranchID: &inv.BranchID})
 	if err != nil {
 		return err
@@ -440,6 +454,8 @@ func (s *Service) afterPaid(ctx context.Context, q *db.Queries, inv db.Invoice) 
 }
 
 func ptr[T any](v T) *T { return &v }
+
+var jakartaTZ = time.FixedZone("WIB", 7*3600)
 
 // recompute: status tagihan setelah pembayaran menunggu gagal/kedaluwarsa/dibatalkan.
 func recompute(ctx context.Context, q *db.Queries, invoiceID uuid.UUID) error {

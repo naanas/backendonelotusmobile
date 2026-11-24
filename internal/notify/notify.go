@@ -234,3 +234,26 @@ func KnownType(t string) bool {
 	}
 	return false
 }
+
+// FormulirBaru: pasien baru booking (form web / aplikasi) → lonceng & push ke semua admin dan terapis cabang.
+// Dipanggil saat kiriman masuk menu Formulir: langsung (tanpa pembayaran online) atau setelah lunas.
+func FormulirBaru(ctx context.Context, q *db.Queries, branchID, bookingID uuid.UUID, source, patient, service, when string, paid bool) error {
+	ids, err := q.ClinicStaffIDs(ctx, &branchID)
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	from := "form web"
+	if source == "patient_app" {
+		from = "aplikasi"
+	}
+	body := patient + " · " + service
+	if when != "" {
+		body += " · " + when
+	}
+	if paid {
+		body += " · sudah bayar"
+	}
+	return Staff(ctx, q, ids, Message{Type: "booking.new", Title: "Pasien baru booking (" + from + ")",
+		Body: body + ". Setujui di Formulir.", DeepLink: "onelotus://klinik/formulir/" + bookingID.String(),
+		Data: map[string]any{"booking_id": bookingID}})
+}

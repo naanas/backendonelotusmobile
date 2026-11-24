@@ -29,3 +29,11 @@ Bedanya admin vs terapis sama seperti Laravel: hanya admin yang menerima `tlp` (
 Tabel: `patients` (nomor = `number`, NULL sampai disetujui), `pemeriksaan` (dulu `perawatan` / `sys.legacy_records`),
 `bookings.intake/approved_at/approved_by`, `staff` + `staff_roles`.
 Migrasi: `db/migrations/20261124_1_menu_laravel.sql` (sudah dijalankan) lalu `20261124_2_nomor_pasien.sql` setelah deploy.
+
+## Pagination, cache, notifikasi
+- Daftar `pasien`, `rekap`, `formulir` berhalaman: `?page=&per_page=` → `meta {page, per_page, total}` (rekap juga `total_pasien`).
+- Semua GET `/v1/klinik/*` (kecuali export) memberi `ETag`; kirim `If-None-Match` → `304` tanpa isi bila data tidak berubah.
+  Aplikasi menyimpan cache 60 detik (tanpa request), lalu revalidasi ETag; perubahan data mengosongkan cache.
+- Notifikasi `booking.new` ("Pasien baru booking") ke semua admin & terapis cabang (lonceng `GET /v1/notifications` + push FCM),
+  deep link `onelotus://klinik/formulir/{booking_id}`: dikirim saat kiriman masuk Formulir — langsung bila tanpa pembayaran
+  online, atau setelah lunas.

@@ -1,6 +1,10 @@
 package klinik
 
-import "testing"
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
 
 func TestIntakeOfCatatanLama(t *testing.T) {
 	note := "Keluhan: nyeri lutut · sejak 2 minggu · penyebab: olahraga · rontgen: ada · Catatan: sore saja (form web)"
@@ -35,5 +39,22 @@ func TestValidatePasien(t *testing.T) {
 		if f[k] == "" {
 			t.Errorf("field %s harus wajib", k)
 		}
+	}
+}
+
+func TestWithETag(t *testing.T) {
+	h := withETag(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { ok(w, map[string]int{"a": 1}) }))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/klinik/pasien", nil))
+	tag := rec.Header().Get("ETag")
+	if rec.Code != 200 || tag == "" || rec.Body.Len() == 0 {
+		t.Fatalf("respons pertama salah: %d %q", rec.Code, tag)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/v1/klinik/pasien", nil)
+	req.Header.Set("If-None-Match", tag)
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, req)
+	if rec2.Code != http.StatusNotModified || rec2.Body.Len() != 0 {
+		t.Fatalf("harus 304 tanpa isi, dapat %d (%d byte)", rec2.Code, rec2.Body.Len())
 	}
 }

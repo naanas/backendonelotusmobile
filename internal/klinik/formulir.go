@@ -165,10 +165,19 @@ func intakeOf(raw []byte, note *string) Intake {
 	return in
 }
 
-// GET /v1/klinik/formulir — kiriman yang menunggu persetujuan, terbaru dulu.
+// GET /v1/klinik/formulir?page=&per_page= — kiriman yang menunggu persetujuan, terbaru dulu.
+// per_page=1 cukup untuk badge jumlah (meta.total).
 func (s *Service) formulirList(w http.ResponseWriter, r *http.Request) {
-	admin := isAdmin(r.Context())
-	rows, err := s.d.Pool.Query(r.Context(), `SELECT `+formulirCols+` `+formulirFrom+` ORDER BY b.created_at DESC LIMIT 200`)
+	ctx := r.Context()
+	admin := isAdmin(ctx)
+	page, per := paging(r, 20)
+	var total int64
+	if err := s.d.Pool.QueryRow(ctx, `SELECT count(*) `+formulirFrom).Scan(&total); err != nil {
+		apperr.Write(w, r, err)
+		return
+	}
+	rows, err := s.d.Pool.Query(ctx, `SELECT `+formulirCols+` `+formulirFrom+`
+		ORDER BY (b.status IN ('pending', 'proposed')) DESC, b.created_at DESC LIMIT $1 OFFSET $2`, per, (page-1)*per)
 	if err != nil {
 		apperr.Write(w, r, err)
 		return
@@ -187,7 +196,7 @@ func (s *Service) formulirList(w http.ResponseWriter, r *http.Request) {
 		apperr.Write(w, r, err)
 		return
 	}
-	ok(w, out)
+	writeJSON(w, http.StatusOK, map[string]any{"data": out, "meta": map[string]any{"page": page, "per_page": per, "total": total}})
 }
 
 func (s *Service) loadFormulir(ctx context.Context, id uuid.UUID) (Formulir, error) {

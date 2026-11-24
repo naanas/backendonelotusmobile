@@ -39,17 +39,25 @@ type RekapRow struct {
 	TglPeriksa     *string   `json:"tgl_periksa"`
 }
 
-// GET /v1/klinik/rekap?bulan=YYYY-MM — Rekap Data: semua pemeriksaan pada bulan itu.
+// GET /v1/klinik/rekap?bulan=YYYY-MM&page=&per_page= — Rekap Data: pemeriksaan pada bulan itu, terbaru dulu.
+// meta: total pemeriksaan & jumlah pasien bulan itu (untuk ringkasan), page, per_page.
 func (s *Service) rekap(w http.ResponseWriter, r *http.Request) {
 	from, to, _, okB := parseBulan(w, r)
 	if !okB {
 		return
 	}
-	rows, err := s.d.Pool.Query(r.Context(), `SELECT x.id, p.id, p.number, p.name, p.gender::text, p.birth_date, p.address,
-		x.complaint, x.analysis, x.treatment, x.calming_area, x.therapist_name, x.record_date
-		FROM pemeriksaan x JOIN patients p ON p.id = x.patient_id
-		WHERE x.record_date >= $1::date AND x.record_date < $2::date AND `+pasienAktif+`
-		ORDER BY x.record_date, x.id`, from, to)
+	page, per := paging(r, 30)
+	ctx := r.Context()
+	const where = `FROM pemeriksaan x JOIN patients p ON p.id = x.patient_id
+		WHERE x.record_date >= $1::date AND x.record_date < $2::date AND ` + pasienAktif
+	var total, pasien int64
+	if err := s.d.Pool.QueryRow(ctx, `SELECT count(*), count(DISTINCT x.patient_id) `+where, from, to).Scan(&total, &pasien); err != nil {
+		apperr.Write(w, r, err)
+		return
+	}
+	rows, err := s.d.Pool.Query(ctx, `SELECT x.id, p.id, p.number, p.name, p.gender::text, p.birth_date, p.address,
+		x.complaint, x.analysis, x.treatment, x.calming_area, x.therapist_name, x.record_date `+where+`
+		ORDER BY x.record_date DESC, x.id DESC LIMIT $3 OFFSET $4`, from, to, per, (page-1)*per)
 	if err != nil {
 		apperr.Write(w, r, err)
 		return
@@ -74,7 +82,8 @@ func (s *Service) rekap(w http.ResponseWriter, r *http.Request) {
 		apperr.Write(w, r, err)
 		return
 	}
-	ok(w, out)
+	writeJSON(w, http.StatusOK, map[string]any{"data": out,
+		"meta": map[string]any{"page": page, "per_page": per, "total": total, "total_pasien": pasien}})
 }
 
 // GET /v1/klinik/export?bulan=YYYY-MM — Export Excel (Laravel PasienExport): judul & urutan kolom sama.

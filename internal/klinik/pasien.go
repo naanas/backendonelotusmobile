@@ -92,14 +92,7 @@ func (s *Service) loadPasien(ctx context.Context, id uuid.UUID, admin bool) (Pas
 func (s *Service) pasienList(w http.ResponseWriter, r *http.Request) {
 	admin := isAdmin(r.Context())
 	q := r.URL.Query()
-	page, _ := strconv.Atoi(q.Get("page"))
-	per, _ := strconv.Atoi(q.Get("per_page"))
-	if page < 1 {
-		page = 1
-	}
-	if per < 1 || per > 100 {
-		per = 30
-	}
+	page, per := paging(r, 30)
 	where, args := pasienAktif, []any{}
 	if cari := strings.TrimSpace(q.Get("cari")); cari != "" {
 		args = append(args, "%"+strings.ToLower(cari)+"%", strings.TrimPrefix(cari, "#"))
