@@ -254,7 +254,7 @@ func main() {
 		Geo:         geo.New(),
 		WebForm: webform.New(deps, patientService, bookingService, sessionService, billingService, uploadService,
 			webFormKey(cfg.WebFormSecret, cfg.JWTPrivateKey+cfg.JWTSecret)),
-		Klinik: klinik.New(deps, bookingService),
+		Klinik: klinik.New(deps, bookingService, uploadService),
 	}, bus, cfg.WAWebhookSecret, map[string]http.Handler{"/api": r})
 
 	// Job terjadwal (§15) di dalam proses.

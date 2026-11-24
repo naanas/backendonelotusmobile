@@ -42,6 +42,23 @@ func (s *Service) PatientUpload(ctx context.Context, mime string, data []byte) (
 }
 
 func (s *Service) intakeUpload(ctx context.Context, mime string, data []byte, byType db.SubjectType, by *uuid.UUID) (db.Attachment, error) {
+	return s.storeXray(ctx, mime, data, byType, by, db.AttachmentOwnerIntake, nil)
+}
+
+// StaffPatientXray: foto rontgen/MRI yang diunggah terapis/admin langsung ke data pasien (menu klinik).
+// Aturan file sama dengan form web (foto/PDF, maks. 8 MB, dienkripsi sebelum disimpan).
+func (s *Service) StaffPatientXray(ctx context.Context, patientID uuid.UUID, mime string, data []byte) (db.Attachment, error) {
+	p := principal.From(ctx)
+	if !p.IsStaff() || !p.Can(principal.XrayRead) {
+		return db.Attachment{}, apperr.Forbidden("")
+	}
+	id := p.ID
+	return s.storeXray(ctx, mime, data, db.SubjectTypeStaff, &id, db.AttachmentOwnerPatient, &patientID)
+}
+
+// storeXray: owner nil = lampiran intake menunggu diklaim (owner_id = id sendiri).
+func (s *Service) storeXray(ctx context.Context, mime string, data []byte, byType db.SubjectType, by *uuid.UUID,
+	ownerType db.AttachmentOwner, owner *uuid.UUID) (db.Attachment, error) {
 	if err := s.ready(); err != nil {
 		return db.Attachment{}, err
 	}
@@ -56,7 +73,11 @@ func (s *Service) intakeUpload(ctx context.Context, mime string, data []byte, by
 		return db.Attachment{}, apperr.Field("file", "Isi file tidak sesuai jenisnya.")
 	}
 	id := uuid.New()
-	object := "intake/" + id.String() + "." + mimeExt[mime] + ".enc"
+	ownerID, folder := id, "intake/"
+	if owner != nil {
+		ownerID, folder = *owner, "patient/"
+	}
+	object := folder + id.String() + "." + mimeExt[mime] + ".enc"
 	sealed, err := s.box.Seal(data, id.String())
 	if err != nil {
 		return db.Attachment{}, err
@@ -64,7 +85,7 @@ func (s *Service) intakeUpload(ctx context.Context, mime string, data []byte, by
 	if err := s.st.Upload(ctx, clinicalBucketName, object, "application/octet-stream", sealed); err != nil {
 		return db.Attachment{}, err
 	}
-	_, err = s.d.Q.CreateAttachment(ctx, db.CreateAttachmentParams{ID: id, OwnerType: db.AttachmentOwnerIntake, OwnerID: id,
+	_, err = s.d.Q.CreateAttachment(ctx, db.CreateAttachmentParams{ID: id, OwnerType: ownerType, OwnerID: ownerID,
 		Kind: db.AttachmentKindXray, StoragePath: clinicalBucketName + "/" + object, Mime: mime, SizeBytes: int64(len(data)),
 		UploadedByType: byType, UploadedBy: by})
 	if err != nil {
@@ -173,6 +194,31 @@ func (s *Service) CleanupIntake(ctx context.Context) error {
 		if err := s.d.Q.DeleteOrphanIntake(ctx, a.ID); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// DeleteStaffXray: hapus foto rontgen yang diunggah staf ke data pasien (salah unggah). Unggahan pasien
+// (form web / aplikasi) tidak bisa dihapus dari sini.
+func (s *Service) DeleteStaffXray(ctx context.Context, patientID, id uuid.UUID) error {
+	p := principal.From(ctx)
+	if !p.IsStaff() || !p.Can(principal.XrayRead) {
+		return apperr.Forbidden("")
+	}
+	a, err := s.d.Q.GetAttachment(ctx, id)
+	if app.IsNoRows(err) || (err == nil && (a.OwnerType != db.AttachmentOwnerPatient || a.OwnerID != patientID ||
+		a.UploadedByType != db.SubjectTypeStaff)) {
+		return apperr.NotFound("Foto tidak ditemukan.")
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := s.d.Pool.Exec(ctx, `DELETE FROM attachments WHERE id = $1`, id); err != nil {
+		return err
+	}
+	bucket, object := split(a.StoragePath)
+	if err := s.st.Delete(context.WithoutCancel(ctx), bucket, object); err != nil {
+		slog.Warn("hapus file rontgen di storage gagal", "id", id, "err", err)
 	}
 	return nil
 }

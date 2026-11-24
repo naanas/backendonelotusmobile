@@ -12,6 +12,9 @@ Bedanya admin vs terapis sama seperti Laravel: hanya admin yang menerima `tlp` (
 | PUT | `/v1/klinik/pasien/{id}` | edit-pasien | nomor wajib; "Nomor Pasien N sudah ada." (409) |
 | DELETE | `/v1/klinik/pasien/{id}` | hapus pasien | diarsipkan (tagihan/pembayaran tetap tercatat) |
 | POST | `/v1/klinik/pasien/{id}/pemeriksaan` | tambah-pemeriksaan | `tgl_periksa` kosong = hari ini; `booking_id` opsional |
+| GET | `/v1/klinik/pasien/{id}/rontgen` | — | foto rontgen/MRI pasien (unggahan pasien & staf); isi hanya lewat `/v1/attachments/{id}/content` (login staf), tanpa link publik |
+| PUT | `/v1/klinik/pasien/{id}/rontgen` | — | staf unggah 1 foto (isi mentah, `Content-Type` = jenis file; JPG/PNG/WEBP/HEIC/PDF, maks. 8 MB), dienkripsi |
+| DELETE | `/v1/klinik/pasien/{id}/rontgen/{fileId}` | — | hapus foto yang diunggah staf (unggahan pasien tidak bisa dihapus) |
 | GET/PUT/DELETE | `/v1/klinik/pemeriksaan/{id}` | edit/hapus pemeriksaan | |
 | GET | `/v1/klinik/rekap?bulan=YYYY-MM` | Rekap Data | |
 | GET | `/v1/klinik/export?bulan=YYYY-MM` | Export Excel | `MM-YYYY_data_pasien.xlsx`, kolom sama dengan Laravel |

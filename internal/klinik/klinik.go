@@ -21,14 +21,18 @@ import (
 	"github.com/onelotuspt/api/internal/bookings"
 	"github.com/onelotuspt/api/internal/platform/apperr"
 	"github.com/onelotuspt/api/internal/platform/principal"
+	"github.com/onelotuspt/api/internal/uploads"
 )
 
 type Service struct {
 	d        *app.Deps
 	bookings *bookings.Service
+	uploads  *uploads.Service
 }
 
-func New(d *app.Deps, b *bookings.Service) *Service { return &Service{d: d, bookings: b} }
+func New(d *app.Deps, b *bookings.Service, u *uploads.Service) *Service {
+	return &Service{d: d, bookings: b, uploads: u}
+}
 
 // Routes dipasang di /v1/klinik (di dalam middleware autentikasi router utama).
 func (s *Service) Routes(r chi.Router) {
@@ -39,6 +43,9 @@ func (s *Service) Routes(r chi.Router) {
 	r.Put("/pasien/{id}", s.pasienUpdate)
 	r.Delete("/pasien/{id}", s.pasienDelete)
 	r.Post("/pasien/{id}/pemeriksaan", s.pemeriksaanCreate)
+	r.Get("/pasien/{id}/rontgen", s.rontgenList)
+	r.Put("/pasien/{id}/rontgen", s.rontgenUpload)
+	r.Delete("/pasien/{id}/rontgen/{fileId}", s.rontgenDelete)
 
 	r.Get("/pemeriksaan/{id}", s.pemeriksaanGet)
 	r.Put("/pemeriksaan/{id}", s.pemeriksaanUpdate)
