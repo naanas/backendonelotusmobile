@@ -937,6 +937,21 @@ func (s *Service) changeBooking(ctx context.Context, id uuid.UUID, start *time.T
 					Meta: map[string]any{"from": ses.Status, "to": db.SessionStatusCancelled, "reason": r}}); err != nil {
 					return err
 				}
+				// Sesi lama batal: tagihannya yang belum dibayar ikut batal. DP booking hanya bila batal total
+				// (reschedule tetap memakai DP yang sama).
+				var dp *uuid.UUID
+				if start == nil {
+					dp = &b.ID
+				}
+				if err := app.VoidOpenInvoices(ctx, q, &ses.ID, dp, b.PatientID, b.BranchID, r); err != nil {
+					return err
+				}
+			}
+		}
+		if start == nil && b.SessionID == nil {
+			// Booking belum jadi sesi dibatalkan: tagihan DP yang belum dibayar ikut batal.
+			if err := app.VoidOpenInvoices(ctx, q, nil, &b.ID, b.PatientID, b.BranchID, "Dibatalkan pasien: "+reason); err != nil {
+				return err
 			}
 		}
 		if start != nil {

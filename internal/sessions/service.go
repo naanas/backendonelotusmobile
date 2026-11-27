@@ -903,6 +903,11 @@ func (s *Service) afterTransition(ctx context.Context, q *db.Queries, cur db.Ses
 		return notify.Staff(ctx, q, cashiers, notify.Message{Type: "session.ready_to_bill", Title: "Sesi siap ditagih",
 			Body: name + " selesai sesi.", DeepLink: link, Data: map[string]any{"session_id": cur.ID}})
 	case db.SessionStatusCancelled:
+		// Tagihan sesi / DP yang belum dibayar ikut batal (sebelumnya menggantung "belum bayar" selamanya).
+		if err := app.VoidOpenInvoices(ctx, q, &cur.ID, cur.BookingID, &cur.PatientID, cur.BranchID,
+			"Jadwal dibatalkan"); err != nil {
+			return err
+		}
 		// TODO(fase 2): WA pembatalan ke pasien (message_outbox).
 		if cur.TherapistID != nil {
 			return notify.Staff(ctx, q, []uuid.UUID{*cur.TherapistID}, notify.Message{Type: "session.cancelled",
