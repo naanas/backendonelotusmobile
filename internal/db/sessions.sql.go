@@ -164,64 +164,6 @@ func (q *Queries) BusySessions(ctx context.Context, arg BusySessionsParams) ([]B
 	return items, nil
 }
 
-const createDraftInvoice = `-- name: CreateDraftInvoice :one
-INSERT INTO invoices (branch_id, patient_id, session_id, kind, status, subtotal, total)
-VALUES ($1, $2, $3, 'session', 'draft', $4, $4)
-ON CONFLICT (session_id) DO NOTHING
-RETURNING id
-`
-
-type CreateDraftInvoiceParams struct {
-	BranchID  uuid.UUID
-	PatientID uuid.UUID
-	SessionID *uuid.UUID
-	Subtotal  int64
-}
-
-func (q *Queries) CreateDraftInvoice(ctx context.Context, arg CreateDraftInvoiceParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, createDraftInvoice,
-		arg.BranchID,
-		arg.PatientID,
-		arg.SessionID,
-		arg.Subtotal,
-	)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
-}
-
-const createRescheduleRequest = `-- name: CreateRescheduleRequest :one
-INSERT INTO reschedule_requests (session_id, requested_by, reason, proposed_start)
-VALUES ($1, $2, $3, $4) RETURNING id, session_id, requested_by, reason, proposed_start, status, created_at
-`
-
-type CreateRescheduleRequestParams struct {
-	SessionID     uuid.UUID
-	RequestedBy   uuid.UUID
-	Reason        string
-	ProposedStart *time.Time
-}
-
-func (q *Queries) CreateRescheduleRequest(ctx context.Context, arg CreateRescheduleRequestParams) (RescheduleRequest, error) {
-	row := q.db.QueryRow(ctx, createRescheduleRequest,
-		arg.SessionID,
-		arg.RequestedBy,
-		arg.Reason,
-		arg.ProposedStart,
-	)
-	var i RescheduleRequest
-	err := row.Scan(
-		&i.ID,
-		&i.SessionID,
-		&i.RequestedBy,
-		&i.Reason,
-		&i.ProposedStart,
-		&i.Status,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const createSession = `-- name: CreateSession :one
 INSERT INTO sessions (id, branch_id, patient_id, service_id, therapist_id, room_id, location_type, address,
   scheduled_start, scheduled_end, status, is_walk_in, arrived_at, price_snapshot, created_by, status_reason)
@@ -325,65 +267,6 @@ func (q *Queries) GetBranch(ctx context.Context, id uuid.UUID) (Branch, error) {
 	return i, err
 }
 
-const getHomeVisit = `-- name: GetHomeVisit :one
-SELECT session_id, checkin_at, checkin_lat, checkin_lng, checkin_accuracy_m, checkin_distance_m, checkin_manual_reason, checkout_at, distance_km, transport_fee, cancelled_on_site, cancel_reason, checklist FROM home_visits WHERE session_id = $1
-`
-
-func (q *Queries) GetHomeVisit(ctx context.Context, sessionID uuid.UUID) (HomeVisit, error) {
-	row := q.db.QueryRow(ctx, getHomeVisit, sessionID)
-	var i HomeVisit
-	err := row.Scan(
-		&i.SessionID,
-		&i.CheckinAt,
-		&i.CheckinLat,
-		&i.CheckinLng,
-		&i.CheckinAccuracyM,
-		&i.CheckinDistanceM,
-		&i.CheckinManualReason,
-		&i.CheckoutAt,
-		&i.DistanceKm,
-		&i.TransportFee,
-		&i.CancelledOnSite,
-		&i.CancelReason,
-		&i.Checklist,
-	)
-	return i, err
-}
-
-const getRecordBrief = `-- name: GetRecordBrief :one
-SELECT complaint, pain_before, pain_after, cardinality(treatments)::int AS treatment_count,
-  (SELECT count(*) FROM session_body_areas a WHERE a.session_id = r.session_id)::int AS area_count,
-  extra_points, injury_surcharge, deleted_at
-FROM session_records r WHERE r.session_id = $1
-`
-
-type GetRecordBriefRow struct {
-	Complaint       string
-	PainBefore      *int16
-	PainAfter       *int16
-	TreatmentCount  int32
-	AreaCount       int32
-	ExtraPoints     int16
-	InjurySurcharge bool
-	DeletedAt       *time.Time
-}
-
-func (q *Queries) GetRecordBrief(ctx context.Context, sessionID uuid.UUID) (GetRecordBriefRow, error) {
-	row := q.db.QueryRow(ctx, getRecordBrief, sessionID)
-	var i GetRecordBriefRow
-	err := row.Scan(
-		&i.Complaint,
-		&i.PainBefore,
-		&i.PainAfter,
-		&i.TreatmentCount,
-		&i.AreaCount,
-		&i.ExtraPoints,
-		&i.InjurySurcharge,
-		&i.DeletedAt,
-	)
-	return i, err
-}
-
 const getRoom = `-- name: GetRoom :one
 SELECT id, branch_id, name, capacity, is_active FROM rooms WHERE id = $1
 `
@@ -430,6 +313,7 @@ const getSessionForUpdate = `-- name: GetSessionForUpdate :one
 SELECT id, branch_id, patient_id, service_id, therapist_id, room_id, location_type, address, scheduled_start, scheduled_end, status, status_reason, is_walk_in, booking_id, rescheduled_from_id, needs_action, arrived_at, started_at, ended_at, price_snapshot, created_by, created_at, updated_at, version FROM sessions WHERE id = $1 FOR UPDATE
 `
 
+// Jadwal (urut waktu naik). Kursor = (scheduled_start, id) baris terakhir.
 func (q *Queries) GetSessionForUpdate(ctx context.Context, id uuid.UUID) (Session, error) {
 	row := q.db.QueryRow(ctx, getSessionForUpdate, id)
 	var i Session
@@ -468,8 +352,6 @@ SELECT s.id, s.branch_id, s.patient_id, s.service_id, s.therapist_id, s.room_id,
        sv.name AS service_name, sv.duration_min AS service_duration,
        t.name AS therapist_name, r.name AS room_name, r.capacity AS room_capacity,
        iv.status AS invoice_status,
-       (sr.session_id IS NOT NULL AND sr.deleted_at IS NULL AND sr.pain_before IS NOT NULL AND sr.pain_after IS NOT NULL
-        AND cardinality(sr.treatments) > 0)::bool AS record_complete,
        (NOT EXISTS (SELECT 1 FROM sessions s2 WHERE s2.patient_id = s.patient_id AND s2.status = 'completed' AND s2.id <> s.id)
         AND NOT EXISTS (SELECT 1 FROM pemeriksaan lr WHERE lr.patient_id = s.patient_id))::bool AS is_new_patient
 FROM sessions s
@@ -478,7 +360,6 @@ JOIN services sv ON sv.id = s.service_id
 LEFT JOIN staff t ON t.id = s.therapist_id
 LEFT JOIN rooms r ON r.id = s.room_id
 LEFT JOIN invoices iv ON iv.session_id = s.id
-LEFT JOIN session_records sr ON sr.session_id = s.id
 WHERE s.id = $1
 `
 
@@ -496,7 +377,6 @@ type GetSessionViewRow struct {
 	RoomName         *string
 	RoomCapacity     *int32
 	InvoiceStatus    NullInvoiceStatus
-	RecordComplete   bool
 	IsNewPatient     bool
 }
 
@@ -541,40 +421,9 @@ func (q *Queries) GetSessionView(ctx context.Context, id uuid.UUID) (GetSessionV
 		&i.RoomName,
 		&i.RoomCapacity,
 		&i.InvoiceStatus,
-		&i.RecordComplete,
 		&i.IsNewPatient,
 	)
 	return i, err
-}
-
-const insertInvoiceItem = `-- name: InsertInvoiceItem :exec
-INSERT INTO invoice_items (invoice_id, kind, service_id, description, qty, unit_price, amount, sort_order)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-`
-
-type InsertInvoiceItemParams struct {
-	InvoiceID   uuid.UUID
-	Kind        ItemKind
-	ServiceID   *uuid.UUID
-	Description string
-	Qty         int32
-	UnitPrice   int64
-	Amount      int64
-	SortOrder   int32
-}
-
-func (q *Queries) InsertInvoiceItem(ctx context.Context, arg InsertInvoiceItemParams) error {
-	_, err := q.db.Exec(ctx, insertInvoiceItem,
-		arg.InvoiceID,
-		arg.Kind,
-		arg.ServiceID,
-		arg.Description,
-		arg.Qty,
-		arg.UnitPrice,
-		arg.Amount,
-		arg.SortOrder,
-	)
-	return err
 }
 
 const isBranchTherapist = `-- name: IsBranchTherapist :one
@@ -592,121 +441,6 @@ func (q *Queries) IsBranchTherapist(ctx context.Context, arg IsBranchTherapistPa
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
-}
-
-const listPatientSessions = `-- name: ListPatientSessions :many
-SELECT s.id, s.branch_id, s.patient_id, s.service_id, s.therapist_id, s.room_id, s.location_type, s.address, s.scheduled_start, s.scheduled_end, s.status, s.status_reason, s.is_walk_in, s.booking_id, s.rescheduled_from_id, s.needs_action, s.arrived_at, s.started_at, s.ended_at, s.price_snapshot, s.created_by, s.created_at, s.updated_at, s.version, p.number AS patient_number, p.name AS patient_name, p.birth_date AS patient_birth_date,
-       p.gender AS patient_gender, p.phone AS patient_phone, p.is_archived AS patient_archived,
-       sv.name AS service_name, sv.duration_min AS service_duration,
-       t.name AS therapist_name, r.name AS room_name, r.capacity AS room_capacity,
-       iv.status AS invoice_status,
-       (sr.session_id IS NOT NULL AND sr.deleted_at IS NULL AND sr.pain_before IS NOT NULL AND sr.pain_after IS NOT NULL
-        AND cardinality(sr.treatments) > 0)::bool AS record_complete,
-       false::bool AS is_new_patient
-FROM sessions s
-JOIN patients p ON p.id = s.patient_id
-JOIN services sv ON sv.id = s.service_id
-LEFT JOIN staff t ON t.id = s.therapist_id
-LEFT JOIN rooms r ON r.id = s.room_id
-LEFT JOIN invoices iv ON iv.session_id = s.id
-LEFT JOIN session_records sr ON sr.session_id = s.id
-WHERE s.patient_id = $1
-  AND ($2::uuid IS NULL OR s.therapist_id = $2::uuid)
-  AND ($3::timestamptz IS NULL OR (s.scheduled_start, s.id) < ($3::timestamptz, $4::uuid))
-ORDER BY s.scheduled_start DESC, s.id DESC
-LIMIT $5
-`
-
-type ListPatientSessionsParams struct {
-	PatientID   uuid.UUID
-	TherapistID *uuid.UUID
-	BeforeAt    *time.Time
-	BeforeID    *uuid.UUID
-	Lim         int32
-}
-
-type ListPatientSessionsRow struct {
-	Session          Session
-	PatientNumber    *int32
-	PatientName      string
-	PatientBirthDate *time.Time
-	PatientGender    Gender
-	PatientPhone     *string
-	PatientArchived  bool
-	ServiceName      string
-	ServiceDuration  int32
-	TherapistName    *string
-	RoomName         *string
-	RoomCapacity     *int32
-	InvoiceStatus    NullInvoiceStatus
-	RecordComplete   bool
-	IsNewPatient     bool
-}
-
-// Riwayat sesi pasien (terbaru dulu).
-func (q *Queries) ListPatientSessions(ctx context.Context, arg ListPatientSessionsParams) ([]ListPatientSessionsRow, error) {
-	rows, err := q.db.Query(ctx, listPatientSessions,
-		arg.PatientID,
-		arg.TherapistID,
-		arg.BeforeAt,
-		arg.BeforeID,
-		arg.Lim,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListPatientSessionsRow
-	for rows.Next() {
-		var i ListPatientSessionsRow
-		if err := rows.Scan(
-			&i.Session.ID,
-			&i.Session.BranchID,
-			&i.Session.PatientID,
-			&i.Session.ServiceID,
-			&i.Session.TherapistID,
-			&i.Session.RoomID,
-			&i.Session.LocationType,
-			&i.Session.Address,
-			&i.Session.ScheduledStart,
-			&i.Session.ScheduledEnd,
-			&i.Session.Status,
-			&i.Session.StatusReason,
-			&i.Session.IsWalkIn,
-			&i.Session.BookingID,
-			&i.Session.RescheduledFromID,
-			&i.Session.NeedsAction,
-			&i.Session.ArrivedAt,
-			&i.Session.StartedAt,
-			&i.Session.EndedAt,
-			&i.Session.PriceSnapshot,
-			&i.Session.CreatedBy,
-			&i.Session.CreatedAt,
-			&i.Session.UpdatedAt,
-			&i.Session.Version,
-			&i.PatientNumber,
-			&i.PatientName,
-			&i.PatientBirthDate,
-			&i.PatientGender,
-			&i.PatientPhone,
-			&i.PatientArchived,
-			&i.ServiceName,
-			&i.ServiceDuration,
-			&i.TherapistName,
-			&i.RoomName,
-			&i.RoomCapacity,
-			&i.InvoiceStatus,
-			&i.RecordComplete,
-			&i.IsNewPatient,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listRooms = `-- name: ListRooms :many
@@ -739,137 +473,6 @@ func (q *Queries) ListRooms(ctx context.Context, branchID uuid.UUID) ([]Room, er
 	return items, nil
 }
 
-const listSessions = `-- name: ListSessions :many
-SELECT s.id, s.branch_id, s.patient_id, s.service_id, s.therapist_id, s.room_id, s.location_type, s.address, s.scheduled_start, s.scheduled_end, s.status, s.status_reason, s.is_walk_in, s.booking_id, s.rescheduled_from_id, s.needs_action, s.arrived_at, s.started_at, s.ended_at, s.price_snapshot, s.created_by, s.created_at, s.updated_at, s.version, p.number AS patient_number, p.name AS patient_name, p.birth_date AS patient_birth_date,
-       p.gender AS patient_gender, p.phone AS patient_phone, p.is_archived AS patient_archived,
-       sv.name AS service_name, sv.duration_min AS service_duration,
-       t.name AS therapist_name, r.name AS room_name, r.capacity AS room_capacity,
-       iv.status AS invoice_status,
-       (sr.session_id IS NOT NULL AND sr.deleted_at IS NULL AND sr.pain_before IS NOT NULL AND sr.pain_after IS NOT NULL
-        AND cardinality(sr.treatments) > 0)::bool AS record_complete,
-       (NOT EXISTS (SELECT 1 FROM sessions s2 WHERE s2.patient_id = s.patient_id AND s2.status = 'completed' AND s2.id <> s.id)
-        AND NOT EXISTS (SELECT 1 FROM pemeriksaan lr WHERE lr.patient_id = s.patient_id))::bool AS is_new_patient
-FROM sessions s
-JOIN patients p ON p.id = s.patient_id
-JOIN services sv ON sv.id = s.service_id
-LEFT JOIN staff t ON t.id = s.therapist_id
-LEFT JOIN rooms r ON r.id = s.room_id
-LEFT JOIN invoices iv ON iv.session_id = s.id
-LEFT JOIN session_records sr ON sr.session_id = s.id
-WHERE ($1::uuid IS NULL OR s.branch_id = $1::uuid)
-  AND ($2::uuid IS NULL OR s.therapist_id = $2::uuid)
-  AND ($3::uuid IS NULL OR s.patient_id = $3::uuid)
-  AND ($4::text[] IS NULL OR s.status::text = ANY ($4::text[]))  -- text[]: pgx tidak kenal array enum
-  AND ($5::timestamptz IS NULL OR s.scheduled_start >= $5::timestamptz)
-  AND ($6::timestamptz IS NULL OR s.scheduled_start < $6::timestamptz)
-  AND ($7::bool IS NULL OR s.needs_action = $7::bool)
-  AND ($8::timestamptz IS NULL OR (s.scheduled_start, s.id) > ($8::timestamptz, $9::uuid))
-ORDER BY s.scheduled_start, s.id
-LIMIT $10
-`
-
-type ListSessionsParams struct {
-	BranchID    *uuid.UUID
-	TherapistID *uuid.UUID
-	PatientID   *uuid.UUID
-	Statuses    []string
-	FromAt      *time.Time
-	ToAt        *time.Time
-	NeedsAction *bool
-	AfterAt     *time.Time
-	AfterID     *uuid.UUID
-	Lim         int32
-}
-
-type ListSessionsRow struct {
-	Session          Session
-	PatientNumber    *int32
-	PatientName      string
-	PatientBirthDate *time.Time
-	PatientGender    Gender
-	PatientPhone     *string
-	PatientArchived  bool
-	ServiceName      string
-	ServiceDuration  int32
-	TherapistName    *string
-	RoomName         *string
-	RoomCapacity     *int32
-	InvoiceStatus    NullInvoiceStatus
-	RecordComplete   bool
-	IsNewPatient     bool
-}
-
-// Jadwal (urut waktu naik). Kursor = (scheduled_start, id) baris terakhir.
-func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]ListSessionsRow, error) {
-	rows, err := q.db.Query(ctx, listSessions,
-		arg.BranchID,
-		arg.TherapistID,
-		arg.PatientID,
-		arg.Statuses,
-		arg.FromAt,
-		arg.ToAt,
-		arg.NeedsAction,
-		arg.AfterAt,
-		arg.AfterID,
-		arg.Lim,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListSessionsRow
-	for rows.Next() {
-		var i ListSessionsRow
-		if err := rows.Scan(
-			&i.Session.ID,
-			&i.Session.BranchID,
-			&i.Session.PatientID,
-			&i.Session.ServiceID,
-			&i.Session.TherapistID,
-			&i.Session.RoomID,
-			&i.Session.LocationType,
-			&i.Session.Address,
-			&i.Session.ScheduledStart,
-			&i.Session.ScheduledEnd,
-			&i.Session.Status,
-			&i.Session.StatusReason,
-			&i.Session.IsWalkIn,
-			&i.Session.BookingID,
-			&i.Session.RescheduledFromID,
-			&i.Session.NeedsAction,
-			&i.Session.ArrivedAt,
-			&i.Session.StartedAt,
-			&i.Session.EndedAt,
-			&i.Session.PriceSnapshot,
-			&i.Session.CreatedBy,
-			&i.Session.CreatedAt,
-			&i.Session.UpdatedAt,
-			&i.Session.Version,
-			&i.PatientNumber,
-			&i.PatientName,
-			&i.PatientBirthDate,
-			&i.PatientGender,
-			&i.PatientPhone,
-			&i.PatientArchived,
-			&i.ServiceName,
-			&i.ServiceDuration,
-			&i.TherapistName,
-			&i.RoomName,
-			&i.RoomCapacity,
-			&i.InvoiceStatus,
-			&i.RecordComplete,
-			&i.IsNewPatient,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockTherapistDay = `-- name: LockTherapistDay :exec
 SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
 `
@@ -878,73 +481,6 @@ SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
 func (q *Queries) LockTherapistDay(ctx context.Context, lockKey string) error {
 	_, err := q.db.Exec(ctx, lockTherapistDay, lockKey)
 	return err
-}
-
-const patientComplete = `-- name: PatientComplete :one
-SELECT (phone IS NOT NULL AND birth_date IS NOT NULL)::bool FROM patients WHERE id = $1
-`
-
-// Pasien wajib lengkap sebelum "arrive" (§7.1): HP & tanggal lahir.
-func (q *Queries) PatientComplete(ctx context.Context, id uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, patientComplete, id)
-	var column_1 bool
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
-const rescheduleSession = `-- name: RescheduleSession :one
-UPDATE sessions SET therapist_id = $2, room_id = $3, scheduled_start = $4, scheduled_end = $5,
-  needs_action = false, status_reason = coalesce($6, status_reason)
-WHERE id = $1
-RETURNING id, branch_id, patient_id, service_id, therapist_id, room_id, location_type, address, scheduled_start, scheduled_end, status, status_reason, is_walk_in, booking_id, rescheduled_from_id, needs_action, arrived_at, started_at, ended_at, price_snapshot, created_by, created_at, updated_at, version
-`
-
-type RescheduleSessionParams struct {
-	ID             uuid.UUID
-	TherapistID    *uuid.UUID
-	RoomID         *uuid.UUID
-	ScheduledStart time.Time
-	ScheduledEnd   time.Time
-	Note           *string
-}
-
-func (q *Queries) RescheduleSession(ctx context.Context, arg RescheduleSessionParams) (Session, error) {
-	row := q.db.QueryRow(ctx, rescheduleSession,
-		arg.ID,
-		arg.TherapistID,
-		arg.RoomID,
-		arg.ScheduledStart,
-		arg.ScheduledEnd,
-		arg.Note,
-	)
-	var i Session
-	err := row.Scan(
-		&i.ID,
-		&i.BranchID,
-		&i.PatientID,
-		&i.ServiceID,
-		&i.TherapistID,
-		&i.RoomID,
-		&i.LocationType,
-		&i.Address,
-		&i.ScheduledStart,
-		&i.ScheduledEnd,
-		&i.Status,
-		&i.StatusReason,
-		&i.IsWalkIn,
-		&i.BookingID,
-		&i.RescheduledFromID,
-		&i.NeedsAction,
-		&i.ArrivedAt,
-		&i.StartedAt,
-		&i.EndedAt,
-		&i.PriceSnapshot,
-		&i.CreatedBy,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Version,
-	)
-	return i, err
 }
 
 const roomLoad = `-- name: RoomLoad :one

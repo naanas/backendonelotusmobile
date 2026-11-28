@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
 )
 
 type Error struct {
@@ -99,16 +98,6 @@ var (
 // Locked: 423 account_locked dengan details.retry_after_sec.
 func Locked(retryAfterSec int) *Error {
 	e := New(http.StatusLocked, "account_locked", "Terlalu banyak percobaan. Coba lagi sebentar lagi.")
-	e.Details = map[string]any{"retry_after_sec": retryAfterSec}
-	return e
-}
-
-func RateLimited(retryAfterSec int, message string) *Error {
-	if message == "" {
-		message = "Terlalu banyak permintaan. Coba lagi sebentar lagi."
-	}
-	e := New(http.StatusTooManyRequests, "rate_limited", message)
-	e.Header = http.Header{"Retry-After": {strconv.Itoa(retryAfterSec)}}
 	e.Details = map[string]any{"retry_after_sec": retryAfterSec}
 	return e
 }

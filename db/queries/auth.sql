@@ -46,10 +46,6 @@ UPDATE auth_sessions SET refresh_token_hash = sqlc.arg(new_hash), previous_refre
 WHERE id = sqlc.arg(id) AND refresh_token_hash = sqlc.arg(old_hash) AND revoked_at IS NULL
 RETURNING id;
 
--- name: TouchAuthSession :exec
-UPDATE auth_sessions SET last_used_at = now(), app_version = COALESCE(sqlc.narg(app_version), app_version)
-WHERE id = $1 AND last_used_at < now() - interval '1 minute';
-
 -- name: GetActiveAuthSession :one
 SELECT * FROM auth_sessions WHERE id = $1 AND revoked_at IS NULL AND expires_at > now();
 

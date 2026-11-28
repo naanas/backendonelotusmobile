@@ -76,7 +76,7 @@ func (q *Queries) CreateAuthSession(ctx context.Context, arg CreateAuthSessionPa
 }
 
 const getActiveAuthSession = `-- name: GetActiveAuthSession :one
-SELECT id, subject_type, subject_id, refresh_token_hash, device_id, device_name, platform, app_version, push_token, created_at, last_used_at, expires_at, revoked_at, previous_refresh_hash FROM auth_sessions WHERE id = $1 AND revoked_at IS NULL AND expires_at > now()
+SELECT id, subject_type, subject_id, refresh_token_hash, previous_refresh_hash, device_id, device_name, platform, app_version, push_token, created_at, last_used_at, expires_at, revoked_at FROM auth_sessions WHERE id = $1 AND revoked_at IS NULL AND expires_at > now()
 `
 
 func (q *Queries) GetActiveAuthSession(ctx context.Context, id uuid.UUID) (AuthSession, error) {
@@ -87,6 +87,7 @@ func (q *Queries) GetActiveAuthSession(ctx context.Context, id uuid.UUID) (AuthS
 		&i.SubjectType,
 		&i.SubjectID,
 		&i.RefreshTokenHash,
+		&i.PreviousRefreshHash,
 		&i.DeviceID,
 		&i.DeviceName,
 		&i.Platform,
@@ -96,13 +97,12 @@ func (q *Queries) GetActiveAuthSession(ctx context.Context, id uuid.UUID) (AuthS
 		&i.LastUsedAt,
 		&i.ExpiresAt,
 		&i.RevokedAt,
-		&i.PreviousRefreshHash,
 	)
 	return i, err
 }
 
 const getAuthSessionByPreviousRefresh = `-- name: GetAuthSessionByPreviousRefresh :one
-SELECT id, subject_type, subject_id, refresh_token_hash, device_id, device_name, platform, app_version, push_token, created_at, last_used_at, expires_at, revoked_at, previous_refresh_hash FROM auth_sessions WHERE previous_refresh_hash = $1::text LIMIT 1
+SELECT id, subject_type, subject_id, refresh_token_hash, previous_refresh_hash, device_id, device_name, platform, app_version, push_token, created_at, last_used_at, expires_at, revoked_at FROM auth_sessions WHERE previous_refresh_hash = $1::text LIMIT 1
 `
 
 func (q *Queries) GetAuthSessionByPreviousRefresh(ctx context.Context, hash string) (AuthSession, error) {
@@ -113,6 +113,7 @@ func (q *Queries) GetAuthSessionByPreviousRefresh(ctx context.Context, hash stri
 		&i.SubjectType,
 		&i.SubjectID,
 		&i.RefreshTokenHash,
+		&i.PreviousRefreshHash,
 		&i.DeviceID,
 		&i.DeviceName,
 		&i.Platform,
@@ -122,13 +123,12 @@ func (q *Queries) GetAuthSessionByPreviousRefresh(ctx context.Context, hash stri
 		&i.LastUsedAt,
 		&i.ExpiresAt,
 		&i.RevokedAt,
-		&i.PreviousRefreshHash,
 	)
 	return i, err
 }
 
 const getAuthSessionByRefresh = `-- name: GetAuthSessionByRefresh :one
-SELECT id, subject_type, subject_id, refresh_token_hash, device_id, device_name, platform, app_version, push_token, created_at, last_used_at, expires_at, revoked_at, previous_refresh_hash FROM auth_sessions WHERE refresh_token_hash = $1
+SELECT id, subject_type, subject_id, refresh_token_hash, previous_refresh_hash, device_id, device_name, platform, app_version, push_token, created_at, last_used_at, expires_at, revoked_at FROM auth_sessions WHERE refresh_token_hash = $1
 `
 
 func (q *Queries) GetAuthSessionByRefresh(ctx context.Context, refreshTokenHash string) (AuthSession, error) {
@@ -139,6 +139,7 @@ func (q *Queries) GetAuthSessionByRefresh(ctx context.Context, refreshTokenHash 
 		&i.SubjectType,
 		&i.SubjectID,
 		&i.RefreshTokenHash,
+		&i.PreviousRefreshHash,
 		&i.DeviceID,
 		&i.DeviceName,
 		&i.Platform,
@@ -148,7 +149,6 @@ func (q *Queries) GetAuthSessionByRefresh(ctx context.Context, refreshTokenHash 
 		&i.LastUsedAt,
 		&i.ExpiresAt,
 		&i.RevokedAt,
-		&i.PreviousRefreshHash,
 	)
 	return i, err
 }
@@ -420,20 +420,5 @@ type SetStaffPasswordParams struct {
 
 func (q *Queries) SetStaffPassword(ctx context.Context, arg SetStaffPasswordParams) error {
 	_, err := q.db.Exec(ctx, setStaffPassword, arg.ID, arg.PasswordHash, arg.MustChangePassword)
-	return err
-}
-
-const touchAuthSession = `-- name: TouchAuthSession :exec
-UPDATE auth_sessions SET last_used_at = now(), app_version = COALESCE($2, app_version)
-WHERE id = $1 AND last_used_at < now() - interval '1 minute'
-`
-
-type TouchAuthSessionParams struct {
-	ID         uuid.UUID
-	AppVersion *string
-}
-
-func (q *Queries) TouchAuthSession(ctx context.Context, arg TouchAuthSessionParams) error {
-	_, err := q.db.Exec(ctx, touchAuthSession, arg.ID, arg.AppVersion)
 	return err
 }

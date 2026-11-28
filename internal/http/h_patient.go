@@ -2,21 +2,15 @@ package http
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"time"
 
 	"github.com/google/uuid"
-	openapi_types "github.com/oapi-codegen/runtime/types"
 	"github.com/onelotuspt/api/internal/billing"
 	"github.com/onelotuspt/api/internal/db"
-	"github.com/onelotuspt/api/internal/exercises"
 	"github.com/onelotuspt/api/internal/http/api"
 	"github.com/onelotuspt/api/internal/patientapp"
 	"github.com/onelotuspt/api/internal/patients"
 	"github.com/onelotuspt/api/internal/platform/apperr"
 	"github.com/onelotuspt/api/internal/platform/principal"
-	"github.com/onelotuspt/api/internal/sessions"
 )
 
 // ---- auth pasien (§4) ----
@@ -133,120 +127,6 @@ func ownPatientOut(ctx context.Context, d *patients.Detail) api.Patient {
 }
 
 // ---- beranda (PS-03) ----
-
-func dose(sets, reps *int16, dur *int32, perDay int16) string {
-	var s string
-	switch {
-	case sets != nil && reps != nil:
-		s = fmt.Sprintf("%d × %d", *sets, *reps)
-	case dur != nil:
-		s = fmt.Sprintf("%d detik", *dur)
-	}
-	if perDay > 1 {
-		s += fmt.Sprintf(" · %d×/hari", perDay)
-	}
-	return s
-}
-
-func (s *Server) GetPatientHome(ctx context.Context, _ api.GetPatientHomeRequestObject) (api.GetPatientHomeResponseObject, error) {
-	pid, err := patientapp.Me(ctx)
-	if err != nil {
-		return nil, err
-	}
-	q := s.d.Q
-	pt, err := q.GetPatient(ctx, pid)
-	if err != nil {
-		return nil, err
-	}
-	first := pt.Name
-	if f := []rune(pt.Name); len(f) > 0 {
-		for i, r := range f {
-			if r == ' ' {
-				first = string(f[:i])
-				break
-			}
-		}
-	}
-	out := api.PatientHome{GreetingName: ptr(first)}
-	if sid, err := q.NextPatientSession(ctx, pid); err == nil {
-		if v, err := q.GetSessionView(ctx, sid); err == nil {
-			out.NextSession = ptr(s.sessionOut(ctx, &v))
-		}
-	}
-	rec, err := q.InjuryRecovery(ctx, pid)
-	if err != nil {
-		return nil, err
-	}
-	recovery := make([]struct {
-		Injury      *api.Injury `json:"injury,omitempty"`
-		PainFirst   *int        `json:"pain_first"`
-		PainLast    *int        `json:"pain_last"`
-		ProgressPct *int        `json:"progress_pct,omitempty"`
-		Sessions    *int        `json:"sessions,omitempty"`
-	}, len(rec))
-	for i, r := range rec {
-		inj := injuryOut(db.Injury{ID: r.ID, PatientID: r.PatientID, Title: r.Title, Cause: r.Cause, CauseNote: r.CauseNote,
-			DurationValue: r.DurationValue, DurationUnit: r.DurationUnit, FirstSeenOn: r.FirstSeenOn, ResolvedOn: r.ResolvedOn})
-		recovery[i].Injury, recovery[i].Sessions = &inj, ptr(int(r.Sessions))
-		if r.PainFirst >= 0 {
-			recovery[i].PainFirst = ptr(int(r.PainFirst))
-		}
-		if r.PainLast >= 0 {
-			recovery[i].PainLast = ptr(int(r.PainLast))
-		}
-		if r.PainFirst > 0 && r.PainLast >= 0 {
-			recovery[i].ProgressPct = ptr(max(0, int((r.PainFirst-r.PainLast)*100/r.PainFirst)))
-		}
-	}
-	out.Recovery = &recovery
-	progs, err := s.svc.Exercises.Programs(ctx, q, pid)
-	if err != nil {
-		return nil, err
-	}
-	today := []struct {
-		Done          *bool               `json:"done,omitempty"`
-		Dose          *string             `json:"dose,omitempty"`
-		Name          *string             `json:"name,omitempty"`
-		ProgramItemId *openapi_types.UUID `json:"program_item_id,omitempty"`
-	}{}
-	now := s.d.Now().In(sessions.Jakarta)
-	todayDate := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	for _, pr := range progs {
-		if pr.Status != db.ProgramStatusActive || todayDate.Before(pr.StartsOn) || todayDate.After(pr.EndsOn) {
-			continue
-		}
-		for _, it := range pr.Items {
-			id := it.ID
-			today = append(today, struct {
-				Done          *bool               `json:"done,omitempty"`
-				Dose          *string             `json:"dose,omitempty"`
-				Name          *string             `json:"name,omitempty"`
-				ProgramItemId *openapi_types.UUID `json:"program_item_id,omitempty"`
-			}{Done: ptr(it.DoneToday), Dose: ptr(dose(it.Sets, it.Reps, it.DurationSec, it.PerDay)), Name: ptr(it.ExerciseName), ProgramItemId: &id})
-		}
-	}
-	out.TodayExercises = &today
-	if bal, err := q.PointsBalance(ctx, pid); err == nil {
-		out.Points = ptr(int(bal))
-	}
-	if u, err := q.FirstUnpaid(ctx, pid); err == nil {
-		out.Unpaid = &struct {
-			Balance   *int64              `json:"balance,omitempty"`
-			InvoiceId *openapi_types.UUID `json:"invoice_id,omitempty"`
-		}{Balance: u.Balance, InvoiceId: ptr(u.ID)}
-	}
-	if pks, err := q.ListPatientPackages(ctx, pid); err == nil {
-		for _, pk := range pks {
-			if pk.Status == db.OwnershipStatusActive && pk.SessionsTotal-pk.SessionsUsed <= patients.PackageLowRemaining {
-				out.PackageLow = ptr(ownershipOut(pk))
-				break
-			}
-		}
-	}
-	last, err := q.LastVisit(ctx, pid)
-	out.IsNewPatient = ptr(err == nil && last.Year() <= 1970)
-	return api.GetPatientHome200JSONResponse{Data: out}, nil
-}
 
 // ---- profil, persetujuan, alamat ----
 
@@ -470,205 +350,24 @@ func (s *Server) PostPatientBookingsIdCancel(ctx context.Context, req api.PostPa
 	return api.PostPatientBookingsIdCancel200JSONResponse{Data: s.bookingOut(ctx, b)}, nil
 }
 
-// ---- sesi versi pasien (tanpa analisa) ----
+// ---- riwayat jadwal pasien ----
 
-func (s *Server) patientSessions(ctx context.Context, sessionID *uuid.UUID) ([]api.PatientSessionSummary, error) {
+// GET /v1/patient/sessions — sesi yang sudah selesai (Jadwal saya → Riwayat): tanggal, layanan, terapis.
+func (s *Server) GetPatientSessions(ctx context.Context, _ api.GetPatientSessionsRequestObject) (api.GetPatientSessionsResponseObject, error) {
 	pid, err := patientapp.Me(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.d.Q.PatientCompletedSessions(ctx, db.PatientCompletedSessionsParams{PatientID: pid, SessionID: sessionID})
+	rows, err := s.d.Q.PatientCompletedSessions(ctx, pid)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]api.PatientSessionSummary, len(rows))
 	for i, r := range rows {
 		out[i] = api.PatientSessionSummary{SessionId: r.ID, Date: r.ScheduledStart.UTC(), ServiceName: ptr(r.ServiceName),
-			TherapistName: ptr(r.TherapistName), PainBefore: i16(r.PainBefore), PainAfter: i16(r.PainAfter), Treatments: ptr(r.Treatments),
-			Conclusion: r.Conclusion}
-		if r.ProgramID != uuid.Nil {
-			out[i].ExerciseProgramId = ptr(r.ProgramID)
-		}
-		if sessionID != nil {
-			areas, err := s.d.Q.ListRecordAreas(ctx, r.ID)
-			if err != nil {
-				return nil, err
-			}
-			marks := make([]api.BodyAreaMark, len(areas))
-			for j, a := range areas {
-				marks[j] = api.BodyAreaMark{AreaCode: a.AreaCode, Side: api.BodyAreaMarkSide(a.Side), Mode: api.BodyAreaMarkMode(a.Mode)}
-			}
-			out[i].BodyAreas = &marks
-		}
-	}
-	return out, nil
-}
-
-func (s *Server) GetPatientSessions(ctx context.Context, _ api.GetPatientSessionsRequestObject) (api.GetPatientSessionsResponseObject, error) {
-	out, err := s.patientSessions(ctx, nil)
-	if err != nil {
-		return nil, err
+			TherapistName: ptr(r.TherapistName)}
 	}
 	return api.GetPatientSessions200JSONResponse{Data: out, Page: api.PageInfo{}}, nil
-}
-
-func (s *Server) GetPatientSessionsId(ctx context.Context, req api.GetPatientSessionsIdRequestObject) (api.GetPatientSessionsIdResponseObject, error) {
-	out, err := s.patientSessions(ctx, &req.Id)
-	if err != nil {
-		return nil, err
-	}
-	if len(out) == 0 {
-		return nil, apperr.NotFound("Sesi tidak ditemukan.")
-	}
-	return api.GetPatientSessionsId200JSONResponse{Data: out[0]}, nil
-}
-
-// ---- latihan ----
-
-func exerciseOut(id uuid.UUID, name string, areas []string, level, video *string, steps json.RawMessage, sets, reps *int16, dur *int32, warn *string, status string) api.Exercise {
-	var st []string
-	_ = json.Unmarshal(steps, &st)
-	if areas == nil {
-		areas = []string{}
-	}
-	out := api.Exercise{Id: id, Name: name, BodyAreaCodes: ptr(areas), VideoUrl: video, Steps: ptr(st), DefaultSets: i16(sets),
-		DefaultReps: i16(reps), DefaultDurationSec: i32(dur), Warnings: warn, Status: ptr(api.ExerciseStatus(status))}
-	if level != nil {
-		out.Level = ptr(api.ExerciseLevel(*level))
-	}
-	return out
-}
-
-func programOut(p exercises.Program) api.ExerciseProgram {
-	out := api.ExerciseProgram{Id: p.ID, StartsOn: datePtr(&p.StartsOn), EndsOn: datePtr(&p.EndsOn), Note: p.Note,
-		Status: ptr(api.ExerciseProgramStatus(p.Status)), TherapistName: ptr(p.TherapistName), AdherenceWeekPct: ptr(p.AdherencePct)}
-	for _, it := range p.Items {
-		id := it.ID
-		ex := exerciseOut(it.ExerciseID, it.ExerciseName, it.BodyAreaCodes, it.Level, it.VideoUrl, it.Steps, it.DefaultSets, it.DefaultReps,
-			it.DefaultDurationSec, it.Warnings, it.ExerciseStatus)
-		out.Items = append(out.Items, struct {
-			DoneToday   *bool               `json:"done_today,omitempty"`
-			DurationSec *int                `json:"duration_sec"`
-			Exercise    *api.Exercise       `json:"exercise,omitempty"`
-			Id          *openapi_types.UUID `json:"id,omitempty"`
-			PerDay      *int                `json:"per_day,omitempty"`
-			Reps        *int                `json:"reps"`
-			Sets        *int                `json:"sets"`
-		}{DoneToday: ptr(it.DoneToday), DurationSec: i32(it.DurationSec), Exercise: &ex, Id: &id, PerDay: ptr(int(it.PerDay)),
-			Reps: i16(it.Reps), Sets: i16(it.Sets)})
-	}
-	return out
-}
-
-func programsOut(list []exercises.Program) []api.ExerciseProgram {
-	out := make([]api.ExerciseProgram, len(list))
-	for i, p := range list {
-		out[i] = programOut(p)
-	}
-	return out
-}
-
-func (s *Server) GetPatientExercises(ctx context.Context, _ api.GetPatientExercisesRequestObject) (api.GetPatientExercisesResponseObject, error) {
-	pid, err := patientapp.Me(ctx)
-	if err != nil {
-		return nil, err
-	}
-	list, err := s.svc.Exercises.Programs(ctx, s.d.Q, pid)
-	if err != nil {
-		return nil, err
-	}
-	return api.GetPatientExercises200JSONResponse{Data: programsOut(list), Page: api.PageInfo{}}, nil
-}
-
-func (s *Server) PostPatientExerciseLogs(ctx context.Context, req api.PostPatientExerciseLogsRequestObject) (api.PostPatientExerciseLogsResponseObject, error) {
-	b := req.Body
-	if b == nil {
-		return nil, apperr.ErrBadRequest
-	}
-	if _, err := idempotent(ctx, s, req.Params.IdempotencyKey, "POST /v1/patient/exercise-logs", b, func() (bool, error) {
-		return true, s.svc.Exercises.Log(ctx, b.ProgramItemId, b.Date.Time, b.Done, b.Note)
-	}); err != nil {
-		return nil, err
-	}
-	return api.PostPatientExerciseLogs201Response{}, nil
-}
-
-func (s *Server) GetExercises(ctx context.Context, _ api.GetExercisesRequestObject) (api.GetExercisesResponseObject, error) {
-	rows, err := s.svc.Exercises.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]api.Exercise, len(rows))
-	for i, e := range rows {
-		out[i] = exerciseOut(e.ID, e.Name, e.BodyAreaCodes, e.Level, e.VideoUrl, e.Steps, e.DefaultSets, e.DefaultReps, e.DefaultDurationSec, e.Warnings, e.Status)
-	}
-	return api.GetExercises200JSONResponse{Data: out, Page: api.PageInfo{}}, nil
-}
-
-func exerciseIn(b *api.Exercise) (exercises.Input, error) {
-	if b == nil {
-		return exercises.Input{}, apperr.ErrBadRequest
-	}
-	in := exercises.Input{Name: b.Name, BodyAreaCodes: deref(b.BodyAreaCodes), VideoURL: b.VideoUrl, Steps: deref(b.Steps),
-		DefaultSets: b.DefaultSets, DefaultReps: b.DefaultReps, DefaultDurationSec: b.DefaultDurationSec, Warnings: b.Warnings}
-	if b.Level != nil {
-		in.Level = ptr(string(*b.Level))
-	}
-	if b.Status != nil {
-		in.Status = ptr(string(*b.Status))
-	}
-	return in, nil
-}
-
-func (s *Server) PostExercises(ctx context.Context, req api.PostExercisesRequestObject) (api.PostExercisesResponseObject, error) {
-	in, err := exerciseIn(req.Body)
-	if err != nil {
-		return nil, err
-	}
-	e, err := s.svc.Exercises.Create(ctx, in)
-	if err != nil {
-		return nil, err
-	}
-	return api.PostExercises201JSONResponse{Data: exerciseOut(e.ID, e.Name, e.BodyAreaCodes, e.Level, e.VideoUrl, e.Steps, e.DefaultSets,
-		e.DefaultReps, e.DefaultDurationSec, e.Warnings, e.Status)}, nil
-}
-
-func (s *Server) PatchExercisesId(ctx context.Context, req api.PatchExercisesIdRequestObject) (api.PatchExercisesIdResponseObject, error) {
-	in, err := exerciseIn(req.Body)
-	if err != nil {
-		return nil, err
-	}
-	e, err := s.svc.Exercises.Update(ctx, req.Id, in)
-	if err != nil {
-		return nil, err
-	}
-	return api.PatchExercisesId200JSONResponse{Data: exerciseOut(e.ID, e.Name, e.BodyAreaCodes, e.Level, e.VideoUrl, e.Steps, e.DefaultSets,
-		e.DefaultReps, e.DefaultDurationSec, e.Warnings, e.Status)}, nil
-}
-
-func (s *Server) GetPatientsIdExercisePrograms(ctx context.Context, req api.GetPatientsIdExerciseProgramsRequestObject) (api.GetPatientsIdExerciseProgramsResponseObject, error) {
-	list, err := s.svc.Exercises.PatientPrograms(ctx, req.Id)
-	if err != nil {
-		return nil, err
-	}
-	return api.GetPatientsIdExercisePrograms200JSONResponse{Data: programsOut(list), Page: api.PageInfo{}}, nil
-}
-
-func (s *Server) PostPatientsIdExercisePrograms(ctx context.Context, req api.PostPatientsIdExerciseProgramsRequestObject) (api.PostPatientsIdExerciseProgramsResponseObject, error) {
-	b := req.Body
-	if b == nil {
-		return nil, apperr.ErrBadRequest
-	}
-	in := exercises.ProgramInput{SessionID: b.SessionId, StartsOn: b.StartsOn.Time, EndsOn: b.EndsOn.Time, Note: b.Note}
-	for _, it := range b.Items {
-		in.Items = append(in.Items, exercises.ProgramItemInput{ExerciseID: it.ExerciseId, Sets: it.Sets, Reps: it.Reps,
-			DurationSec: it.DurationSec, PerDay: deref(it.PerDay)})
-	}
-	p, err := s.svc.Exercises.CreateProgram(ctx, req.Id, in)
-	if err != nil {
-		return nil, err
-	}
-	return api.PostPatientsIdExercisePrograms201JSONResponse{Data: programOut(*p)}, nil
 }
 
 // ---- tagihan, paket, poin, hapus akun ----
@@ -746,18 +445,6 @@ func (s *Server) PostPatientPackagesPurchase(ctx context.Context, req api.PostPa
 		return nil, err
 	}
 	return api.PostPatientPackagesPurchase201JSONResponse{Data: out}, nil
-}
-
-func (s *Server) GetPatientPoints(ctx context.Context, _ api.GetPatientPointsRequestObject) (api.GetPatientPointsResponseObject, error) {
-	pid, err := patientapp.Me(ctx)
-	if err != nil {
-		return nil, err
-	}
-	p, err := s.svc.Billing.PatientPoints(ctx, pid)
-	if err != nil {
-		return nil, err
-	}
-	return api.GetPatientPoints200JSONResponse{Data: pointsOut(p)}, nil
 }
 
 func (s *Server) PostPatientAccountDeletion(ctx context.Context, req api.PostPatientAccountDeletionRequestObject) (api.PostPatientAccountDeletionResponseObject, error) {

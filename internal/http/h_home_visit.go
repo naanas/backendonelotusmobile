@@ -66,19 +66,6 @@ func (s *Server) patientHomeVisitEstimate(w nethttp.ResponseWriter, r *nethttp.R
 	writeData(w, e)
 }
 
-// GET /v1/patient/booking-requests — booking yang belum jadi sesi (menunggu / usulan / ditolak).
-func (s *Server) patientBookingRequests(w nethttp.ResponseWriter, r *nethttp.Request) {
-	if !signedIn(w, r) {
-		return
-	}
-	list, err := s.svc.PatientApp.BookingRequests(r.Context())
-	if err != nil {
-		apperr.Write(w, r, err)
-		return
-	}
-	writeData(w, list)
-}
-
 // POST /v1/patient/bookings/{id}/accept-proposal — setujui jam usulan klinik → sesi terkonfirmasi.
 func (s *Server) patientAcceptProposal(w nethttp.ResponseWriter, r *nethttp.Request) {
 	if !signedIn(w, r) {
@@ -95,19 +82,15 @@ func (s *Server) patientAcceptProposal(w nethttp.ResponseWriter, r *nethttp.Requ
 	writeData(w, map[string]any{"ok": true})
 }
 
-// GET /v1/bookings/{id}/home-visit — alamat, jarak & estimasi transport untuk front desk.
-func (s *Server) bookingHomeVisit(w nethttp.ResponseWriter, r *nethttp.Request) {
+// GET /v1/patient/booking-requests — booking yang belum jadi sesi (menunggu / usulan / ditolak).
+func (s *Server) patientBookingRequests(w nethttp.ResponseWriter, r *nethttp.Request) {
 	if !signedIn(w, r) {
 		return
 	}
-	id, ok := uuidParam(w, r, chi.URLParam(r, "id"), "id")
-	if !ok {
-		return
-	}
-	info, err := s.svc.Bookings.HomeVisitInfo(r.Context(), id)
+	list, err := s.svc.PatientApp.BookingRequests(r.Context())
 	if err != nil {
 		apperr.Write(w, r, err)
 		return
 	}
-	writeData(w, info)
+	writeData(w, list)
 }

@@ -149,15 +149,8 @@ func (s *Service) Pay(ctx context.Context, invoiceID uuid.UUID, in PayInput) (*P
 			}
 		}
 		today := day(s.d.Now())
-		if p.IsStaff() && !p.HasRole(principal.Owner) {
-			if closed, err := q.CashClosingExists(ctx, db.CashClosingExistsParams{BranchID: inv.BranchID, BusinessDate: today}); err != nil {
-				return err
-			} else if closed {
-				return apperr.Conflict("cash_closed", "Kas hari ini sudah ditutup. Minta owner untuk mencatat.")
-			}
-		}
 		balance := inv.Total - inv.PaidAmount
-		if in.Method == "package" || in.Method == "points" {
+		if in.Method == "package" {
 			if in.Amount <= 0 || in.Amount > balance {
 				in.Amount = balance
 			}
@@ -196,29 +189,6 @@ func (s *Service) Pay(ctx context.Context, invoiceID uuid.UUID, in PayInput) (*P
 				return apperr.New(422, "package_empty", "Kuota paket habis. Pilih metode lain atau beli paket baru.")
 			}
 			params.PackageOwnershipID = &po.ID
-			succeed = true
-		case "points":
-			rules := s.points(ctx)
-			if rules.PointValue <= 0 {
-				return apperr.Field("points", "Aturan poin belum diatur owner.")
-			}
-			pts := int32(0)
-			if in.Points != nil {
-				pts = int32(*in.Points)
-			}
-			if pts <= 0 {
-				pts = int32((in.Amount + rules.PointValue - 1) / rules.PointValue)
-			}
-			bal, err := q.PointsBalance(ctx, inv.PatientID)
-			if err != nil {
-				return err
-			}
-			if pts > bal {
-				return apperr.New(422, "points_insufficient", fmt.Sprintf("Poin belum cukup. Saldo: %d poin.", bal)).
-					WithDetails(map[string]any{"balance": bal})
-			}
-			in.Amount = min(int64(pts)*rules.PointValue, balance)
-			params.Amount, params.PointsUsed = in.Amount, &pts
 			succeed = true
 		case "transfer_manual":
 			if in.BankName == nil || strings.TrimSpace(*in.BankName) == "" {
@@ -351,12 +321,6 @@ func (s *Service) succeed(ctx context.Context, q *db.Queries, payID uuid.UUID) e
 			return err
 		}
 	}
-	if pay.PointsUsed != nil && *pay.PointsUsed > 0 {
-		if err := q.InsertPoints(ctx, db.InsertPointsParams{PatientID: inv.PatientID, Delta: -*pay.PointsUsed, Reason: db.PointsReasonRedeem,
-			InvoiceID: &inv.ID, PaymentID: &pay.ID}); err != nil {
-			return err
-		}
-	}
 	paidAt := s.d.Now()
 	if pay.PaidAt != nil {
 		paidAt = *pay.PaidAt
@@ -372,53 +336,18 @@ func (s *Service) succeed(ctx context.Context, q *db.Queries, payID uuid.UUID) e
 	return nil
 }
 
-// afterPaid: struk berurutan, poin, paket aktif, voucher terpakai, notifikasi (§10 langkah 3).
+// afterPaid: struk berurutan, paket aktif, notifikasi (§10 langkah 3).
 func (s *Service) afterPaid(ctx context.Context, q *db.Queries, inv db.Invoice) error {
-	if inv.VoucherID != nil && inv.VoucherDiscount > 0 {
-		if err := q.InsertVoucherRedemption(ctx, db.InsertVoucherRedemptionParams{VoucherID: *inv.VoucherID, InvoiceID: inv.ID,
-			PatientID: inv.PatientID, Amount: inv.VoucherDiscount}); err != nil {
-			return err
-		}
-	}
-	if inv.PointsUsed > 0 {
-		if err := q.InsertPoints(ctx, db.InsertPointsParams{PatientID: inv.PatientID, Delta: -inv.PointsUsed, Reason: db.PointsReasonRedeem,
-			InvoiceID: &inv.ID, Note: ptr("potongan poin di tagihan")}); err != nil {
-			return err
-		}
-	}
 	if inv.Kind == db.InvoiceKindPackage {
 		if err := q.ActivateOwnershipsForInvoice(ctx, &inv.ID); err != nil {
 			return err
 		}
 	}
-	// Poin: floor(dibayar non-poin / earn_per_rupiah) (§8 Poin).
-	earned := int32(0)
-	rules := s.points(ctx)
 	pays, err := q.ListInvoicePayments(ctx, inv.ID)
 	if err != nil {
 		return err
 	}
-	if rules.EarnPerRupiah > 0 {
-		var nonPoints int64
-		for _, y := range pays {
-			if y.Status == db.PaymentStatusSucceeded && y.Method != db.PaymentMethodPoints && y.Method != db.PaymentMethodPackage {
-				nonPoints += y.Amount
-			}
-		}
-		earned = int32(nonPoints / rules.EarnPerRupiah)
-		if earned > 0 {
-			var exp *time.Time
-			if rules.ExpiryDays > 0 {
-				e := s.d.Now().AddDate(0, 0, rules.ExpiryDays)
-				exp = &e
-			}
-			if err := q.InsertPoints(ctx, db.InsertPointsParams{PatientID: inv.PatientID, Delta: earned, Reason: db.PointsReasonEarn,
-				InvoiceID: &inv.ID, ExpiresAt: exp}); err != nil {
-				return err
-			}
-		}
-	}
-	rc, err := s.createReceipt(ctx, q, inv, pays, earned)
+	rc, err := s.createReceipt(ctx, q, inv, pays, 0)
 	if err != nil {
 		return err
 	}
@@ -452,8 +381,6 @@ func (s *Service) afterPaid(ctx context.Context, q *db.Queries, inv db.Invoice) 
 	return notifyStaff(ctx, q, cashiers, "payment.paid", "Pembayaran berhasil", fmt.Sprintf("%s · %s lunas.", pt.Name, deref(inv.Number)),
 		"onelotus://invoices/"+inv.ID.String(), map[string]any{"invoice_id": inv.ID})
 }
-
-func ptr[T any](v T) *T { return &v }
 
 var jakartaTZ = time.FixedZone("WIB", 7*3600)
 
@@ -539,173 +466,11 @@ func notifyPaymentEnded(ctx context.Context, q *db.Queries, inv db.Invoice, pay 
 
 // ---- status, batal, verifikasi ----
 
-func (s *Service) Payment(ctx context.Context, id uuid.UUID) (*PayResult, error) {
-	p := principal.From(ctx)
-	pay, err := s.d.Q.GetPayment(ctx, id)
-	if app.IsNoRows(err) {
-		return nil, apperr.NotFound("Pembayaran tidak ditemukan.")
-	}
-	if err != nil {
-		return nil, err
-	}
-	inv, err := s.d.Q.GetInvoice(ctx, pay.InvoiceID)
-	if err != nil {
-		return nil, err
-	}
-	if p.IsPatient() {
-		if !s.patientOwns(ctx, p, inv) {
-			return nil, apperr.NotFound("Pembayaran tidak ditemukan.")
-		}
-	} else if err := canSee(p, s.d.Q, ctx, inv); err != nil {
-		return nil, err
-	}
-	// Polling QRIS: bila webhook belum datang tapi QR sudah lewat waktu, tandai kedaluwarsa sekarang.
-	if pay.Status == db.PaymentStatusPending && pay.ExpiresAt != nil && s.d.Now().After(*pay.ExpiresAt) {
-		_ = s.d.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error { return s.endPayment(ctx, q, id, db.PaymentStatusExpired, nil) })
-	}
-	return s.result(ctx, s.d.Q, id)
-}
-
 // patientOwns: diisi modul aplikasi pasien (fase 3).
 func (s *Service) patientOwns(ctx context.Context, p *principal.Principal, inv db.Invoice) bool {
 	var pid uuid.UUID
 	err := s.d.Pool.QueryRow(ctx, `SELECT patient_id FROM patient_accounts WHERE id = $1 AND deleted_at IS NULL`, p.ID).Scan(&pid)
 	return err == nil && pid == inv.PatientID
-}
-
-func (s *Service) CancelPayment(ctx context.Context, id uuid.UUID) (*PayResult, error) {
-	p := principal.From(ctx)
-	err := s.d.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error {
-		pay, err := q.GetPaymentForUpdate(ctx, id)
-		if app.IsNoRows(err) {
-			return apperr.NotFound("Pembayaran tidak ditemukan.")
-		}
-		if err != nil {
-			return err
-		}
-		inv, err := q.GetInvoice(ctx, pay.InvoiceID)
-		if err != nil {
-			return err
-		}
-		if err := canSee(p, q, ctx, inv); err != nil {
-			return err
-		}
-		if pay.Status != db.PaymentStatusPending && pay.Status != db.PaymentStatusAwaitingVerification {
-			return apperr.Conflict("invalid_transition", "Pembayaran ini tidak menunggu lagi.")
-		}
-		if err := s.endPayment(ctx, q, id, db.PaymentStatusCancelled, nil); err != nil {
-			return err
-		}
-		return app.Audit(ctx, q, app.AuditEntry{Action: "cancel_payment", ObjectType: "payment", ObjectID: id.String(),
-			PatientID: &inv.PatientID, BranchID: &inv.BranchID})
-	})
-	if err != nil {
-		return nil, err
-	}
-	return s.result(ctx, s.d.Q, id)
-}
-
-func (s *Service) PaymentsToVerify(ctx context.Context, status, method *string) ([]db.ListPaymentsForVerifyRow, error) {
-	p := principal.From(ctx)
-	if !p.Can(principal.PaymentsVerifyTransfer) {
-		return nil, apperr.Forbidden("")
-	}
-	if status == nil {
-		st := "awaiting_verification"
-		status = &st
-	}
-	return s.d.Q.ListPaymentsForVerify(ctx, db.ListPaymentsForVerifyParams{BranchID: p.BranchID, Status: status, Method: method})
-}
-
-// Verify: transfer manual disetujui/ditolak oleh staf selain pengunggah (§10).
-func (s *Service) Verify(ctx context.Context, id uuid.UUID, approve bool, reason string) (*PayResult, error) {
-	p := principal.From(ctx)
-	if !p.Can(principal.PaymentsVerifyTransfer) {
-		return nil, apperr.Forbidden("")
-	}
-	reason = strings.TrimSpace(reason)
-	if !approve && reason == "" {
-		return nil, apperr.Field("reason", "Tulis alasan penolakan.")
-	}
-	err := s.d.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error {
-		pay, err := q.GetPaymentForUpdate(ctx, id)
-		if app.IsNoRows(err) {
-			return apperr.NotFound("Pembayaran tidak ditemukan.")
-		}
-		if err != nil {
-			return err
-		}
-		inv, err := q.GetInvoice(ctx, pay.InvoiceID)
-		if err != nil {
-			return err
-		}
-		if !p.InBranch(inv.BranchID) {
-			return apperr.NotFound("Pembayaran tidak ditemukan.")
-		}
-		if pay.Status != db.PaymentStatusAwaitingVerification {
-			return apperr.Conflict("invalid_transition", "Transfer ini sudah diverifikasi.")
-		}
-		if pay.CollectedBy != nil && *pay.CollectedBy == p.ID {
-			return apperr.Forbidden("Verifikasi harus oleh staf lain (bukan pengunggah).")
-		}
-		if approve {
-			if _, err := q.SetPaymentStatus(ctx, db.SetPaymentStatusParams{ID: id, Status: db.PaymentStatusAwaitingVerification, VerifiedBy: &p.ID}); err != nil {
-				return err
-			}
-			if err := s.succeed(ctx, q, id); err != nil {
-				return err
-			}
-		} else {
-			if _, err := q.SetPaymentStatus(ctx, db.SetPaymentStatusParams{ID: id, Status: db.PaymentStatusRejected, Reason: &reason, VerifiedBy: &p.ID}); err != nil {
-				return err
-			}
-			if err := recompute(ctx, q, inv.ID); err != nil {
-				return err
-			}
-		}
-		return app.Audit(ctx, q, app.AuditEntry{Action: map[bool]string{true: "verify_transfer", false: "reject_transfer"}[approve],
-			ObjectType: "payment", ObjectID: id.String(), PatientID: &inv.PatientID, BranchID: &inv.BranchID, Meta: map[string]any{"reason": reason}})
-	})
-	if err != nil {
-		return nil, err
-	}
-	return s.result(ctx, s.d.Q, id)
-}
-
-// PaymentLink (WB-02): link bayar Tripay sebesar sisa tagihan, dikirim ke WA pasien.
-func (s *Service) PaymentLink(ctx context.Context, invoiceID uuid.UUID) (*PayResult, error) {
-	inv, err := s.d.Q.GetInvoice(ctx, invoiceID)
-	if app.IsNoRows(err) {
-		return nil, apperr.NotFound("Tagihan tidak ditemukan.")
-	}
-	if err != nil {
-		return nil, err
-	}
-	res, err := s.Pay(ctx, invoiceID, PayInput{Method: "payment_link", Amount: inv.Total - inv.PaidAmount, Location: "online"})
-	if err != nil {
-		return nil, err
-	}
-	if err := s.queueLink(ctx, s.d.Q, inv.PatientID, invoiceID, res.Payment.PaymentUrl); err != nil {
-		return nil, err
-	}
-	return res, nil
-}
-
-func (s *Service) queueLink(ctx context.Context, q *db.Queries, patientID, invoiceID uuid.UUID, url *string) error {
-	pt, err := q.GetPatient(ctx, patientID)
-	if err != nil {
-		return err
-	}
-	if pt.Phone == nil {
-		return apperr.Field("phone", "Pasien belum punya nomor HP.")
-	}
-	inv, err := q.GetInvoice(ctx, invoiceID)
-	if err != nil {
-		return err
-	}
-	vars, _ := json.Marshal(map[string]any{"nama": pt.Name, "link": deref(url), "tagihan": deref(inv.Number), "sisa": inv.Total - inv.PaidAmount})
-	return q.QueueMessage(ctx, db.QueueMessageParams{Channel: db.ChannelWhatsapp, Recipient: *pt.Phone, TemplateKey: ptr("payment_link"),
-		Variables: vars, RelatedType: ptr("invoice"), RelatedID: &invoiceID})
 }
 
 // ---- webhook & job ----

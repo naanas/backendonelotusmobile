@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"strconv"
 	"strings"
 
 	"github.com/onelotuspt/api/internal/app"
@@ -71,16 +70,4 @@ func idempotent[T any](ctx context.Context, s *Server, key *string, op string, r
 		return zero, err
 	}
 	return out, nil
-}
-
-// ifMatch: header If-Match berisi version (boleh berkutip seperti ETag).
-func ifMatch(h *string) (*int, error) {
-	if h == nil || strings.TrimSpace(*h) == "" {
-		return nil, nil
-	}
-	v, err := strconv.Atoi(strings.Trim(strings.TrimPrefix(strings.TrimSpace(*h), "W/"), `"`))
-	if err != nil {
-		return nil, apperr.Field("If-Match", "If-Match harus berisi version.")
-	}
-	return &v, nil
 }

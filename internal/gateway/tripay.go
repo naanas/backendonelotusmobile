@@ -75,16 +75,6 @@ type PaymentGateway interface {
 	Create(ctx context.Context, r CreateRequest) (*CreateResult, error)
 	Status(ctx context.Context, reference string) (string, json.RawMessage, error)
 	VerifyCallback(body []byte, signature string) bool
-	Transactions(ctx context.Context, page int) ([]Transaction, bool, error)
-}
-
-type Transaction struct {
-	Reference   string
-	MerchantRef string
-	Amount      int64
-	Fee         int64
-	Status      string
-	PaidAt      *time.Time
 }
 
 var ErrDisabled = apperr.New(http.StatusServiceUnavailable, "gateway_unavailable", "Pembayaran non-tunai belum dikonfigurasi. Pakai tunai/transfer.")
@@ -204,35 +194,6 @@ func (t *Tripay) VerifyCallback(body []byte, signature string) bool {
 		return false
 	}
 	return hmac.Equal([]byte(t.sign(string(body))), []byte(signature))
-}
-
-// Transactions: riwayat transaksi merchant (rekonsiliasi OW-19), terbaru dulu.
-func (t *Tripay) Transactions(ctx context.Context, page int) ([]Transaction, bool, error) {
-	raw, err := t.do(ctx, http.MethodGet, "/merchant/transactions?per_page=50&sort=desc&page="+strconv.Itoa(page), nil)
-	if err != nil {
-		return nil, false, err
-	}
-	var d []struct {
-		Reference   string `json:"reference"`
-		MerchantRef string `json:"merchant_ref"`
-		Amount      int64  `json:"amount"`
-		TotalFee    int64  `json:"total_fee"`
-		Status      string `json:"status"`
-		PaidAt      int64  `json:"paid_at"`
-	}
-	if err := json.Unmarshal(raw, &d); err != nil {
-		return nil, false, err
-	}
-	out := make([]Transaction, 0, len(d))
-	for _, x := range d {
-		tx := Transaction{Reference: x.Reference, MerchantRef: x.MerchantRef, Amount: x.Amount, Fee: x.TotalFee, Status: x.Status}
-		if x.PaidAt > 0 {
-			at := time.Unix(x.PaidAt, 0).UTC()
-			tx.PaidAt = &at
-		}
-		out = append(out, tx)
-	}
-	return out, len(d) == 50, nil
 }
 
 // Channel: metode API → kode channel Tripay.

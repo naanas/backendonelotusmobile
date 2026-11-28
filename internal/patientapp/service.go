@@ -662,34 +662,6 @@ func (s *Service) UpdateProfile(ctx context.Context, in ProfileInput) (*patients
 	return s.Profile(ctx)
 }
 
-// ChangePhone: nomor baru dikonfirmasi OTP (purpose change_phone dikirim ke nomor baru).
-func (s *Service) ChangePhone(ctx context.Context, rawPhone, code string) error {
-	id, err := Me(ctx)
-	if err != nil {
-		return err
-	}
-	p := principal.From(ctx)
-	ph, err := normalize(rawPhone)
-	if err != nil {
-		return err
-	}
-	if err := s.checkOTP(ctx, s.d.Q, ph, "change_phone", code); err != nil {
-		return err
-	}
-	return s.d.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error {
-		if _, err := q.GetPatientAccountByPhone(ctx, ph); err == nil {
-			return apperr.Field("phone", "Nomor ini sudah dipakai akun lain.")
-		}
-		if err := q.SetAccountPhone(ctx, db.SetAccountPhoneParams{ID: p.ID, Phone: ph}); err != nil {
-			return err
-		}
-		if err := q.SetPatientPhone(ctx, db.SetPatientPhoneParams{ID: id, Phone: &ph}); err != nil {
-			return err
-		}
-		return app.Audit(ctx, q, app.AuditEntry{Action: "change_phone", ObjectType: "patient", ObjectID: id.String(), PatientID: &id})
-	})
-}
-
 func (s *Service) Consent(ctx context.Context, in *patients.ConsentInput) (*db.LatestConsentRow, error) {
 	id, err := Me(ctx)
 	if err != nil {

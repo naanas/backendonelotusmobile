@@ -272,38 +272,6 @@ func (s *Server) webFormPay(w nethttp.ResponseWriter, r *nethttp.Request) {
 	writeData(w, s.payResult(vctx, res))
 }
 
-// GET/PUT /v1/settings/web-booking — owner: pembayaran online di form web on/off.
-func (s *Server) webBookingSettings(w nethttp.ResponseWriter, r *nethttp.Request) {
-	if !signedIn(w, r) || !s.webFormReady(w, r) {
-		return
-	}
-	ctx := r.Context()
-	if !principal.From(ctx).Can(principal.SettingsManage) {
-		apperr.Write(w, r, apperr.Forbidden("Hanya owner yang dapat membuka pengaturan ini."))
-		return
-	}
-	if r.Method == nethttp.MethodPut {
-		var b webform.Settings
-		if err := json.NewDecoder(nethttp.MaxBytesReader(w, r.Body, 4<<10)).Decode(&b); err != nil {
-			apperr.Write(w, r, apperr.ErrBadRequest)
-			return
-		}
-		out, err := s.svc.WebForm.SetSettings(ctx, b)
-		if err != nil {
-			apperr.Write(w, r, err)
-			return
-		}
-		writeData(w, out)
-		return
-	}
-	out, err := s.svc.WebForm.Settings(ctx)
-	if err != nil {
-		apperr.Write(w, r, err)
-		return
-	}
-	writeData(w, out)
-}
-
 // POST /v1/public/booking-form/uploads — isi file mentah (Content-Type = jenis file), maks. 8 MB.
 // Disimpan terenkripsi; balasan berisi token untuk disertakan di `files` saat form dikirim.
 func (s *Server) webFormUpload(w nethttp.ResponseWriter, r *nethttp.Request) {
@@ -335,18 +303,6 @@ func (s *Server) bookingAttachments(w nethttp.ResponseWriter, r *nethttp.Request
 		return
 	}
 	s.writeAttachments(w, r, func() ([]db.Attachment, error) { return s.svc.Uploads.BookingAttachments(r.Context(), id) })
-}
-
-// GET /v1/sessions/{id}/intake-attachments — rontgen form web dari booking asal sesi (terapis/front desk).
-func (s *Server) sessionIntakeAttachments(w nethttp.ResponseWriter, r *nethttp.Request) {
-	if !signedIn(w, r) {
-		return
-	}
-	id, ok := uuidParam(w, r, chi.URLParam(r, "id"), "id")
-	if !ok {
-		return
-	}
-	s.writeAttachments(w, r, func() ([]db.Attachment, error) { return s.svc.Uploads.SessionIntakeAttachments(r.Context(), id) })
 }
 
 func (s *Server) writeAttachments(w nethttp.ResponseWriter, r *nethttp.Request, load func() ([]db.Attachment, error)) {

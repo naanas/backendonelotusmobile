@@ -23,18 +23,6 @@ type Bus struct {
 
 func NewBus() *Bus { return &Bus{subs: map[chan Event]struct{}{}} }
 
-func (b *Bus) Subscribe() (chan Event, func()) {
-	ch := make(chan Event, 32)
-	b.mu.Lock()
-	b.subs[ch] = struct{}{}
-	b.mu.Unlock()
-	return ch, func() {
-		b.mu.Lock()
-		delete(b.subs, ch)
-		b.mu.Unlock()
-	}
-}
-
 // Publish tidak pernah memblokir: pelanggan yang lambat kehilangan event (klien polling ulang).
 func (b *Bus) Publish(e Event) {
 	if b == nil {

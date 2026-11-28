@@ -73,23 +73,6 @@ func (s *Service) Settings(ctx context.Context) (Settings, error) {
 	return out, err
 }
 
-// SetSettings: khusus owner/pengelola pengaturan.
-func (s *Service) SetSettings(ctx context.Context, in Settings) (Settings, error) {
-	p := principal.From(ctx)
-	if !p.Can(principal.SettingsManage) {
-		return in, apperr.Forbidden("Hanya owner yang dapat mengubah pengaturan ini.")
-	}
-	raw, _ := json.Marshal(in)
-	err := s.d.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error {
-		if err := q.SetAppConfig(ctx, db.SetAppConfigParams{Key: ConfigKey, Value: raw, UpdatedBy: &p.ID}); err != nil {
-			return err
-		}
-		return app.Audit(ctx, q, app.AuditEntry{Action: "update", ObjectType: "app_config", ObjectID: ConfigKey, Meta: map[string]any{"value": in}})
-	})
-	s.d.ForgetConfig()
-	return in, err
-}
-
 // ---- katalog publik ----
 
 type Branch struct {

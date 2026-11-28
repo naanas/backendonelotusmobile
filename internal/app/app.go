@@ -125,10 +125,3 @@ func (d *Deps) ConfigValue(ctx context.Context, key string, out any) (bool, erro
 	}
 	return true, json.Unmarshal(raw, out)
 }
-
-// ForgetConfig: dipanggil setelah owner mengubah pengaturan.
-func (d *Deps) ForgetConfig() {
-	d.cfg.mu.Lock()
-	d.cfg.values = nil
-	d.cfg.mu.Unlock()
-}

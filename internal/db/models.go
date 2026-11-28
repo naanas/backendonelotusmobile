@@ -2291,18 +2291,6 @@ func (e UploadStatus) Valid() bool {
 	return false
 }
 
-type Announcement struct {
-	ID        uuid.UUID
-	Title     string
-	Body      string
-	Roles     []StaffRole
-	BranchIds []uuid.UUID
-	SendAt    time.Time
-	SentAt    *time.Time
-	CreatedBy uuid.UUID
-	CreatedAt time.Time
-}
-
 type AppConfig struct {
 	Key       string
 	Value     json.RawMessage
@@ -2362,6 +2350,7 @@ type AuthSession struct {
 	SubjectType         SubjectType
 	SubjectID           uuid.UUID
 	RefreshTokenHash    string
+	PreviousRefreshHash *string
 	DeviceID            string
 	DeviceName          *string
 	Platform            *string
@@ -2371,7 +2360,6 @@ type AuthSession struct {
 	LastUsedAt          time.Time
 	ExpiresAt           time.Time
 	RevokedAt           *time.Time
-	PreviousRefreshHash *string
 }
 
 type AvailabilityBlock struct {
@@ -2383,13 +2371,6 @@ type AvailabilityBlock struct {
 	Rrule     *string
 	Reason    *string
 	CreatedAt time.Time
-}
-
-type BodyArea struct {
-	Code      string
-	Name      string
-	SortOrder int32
-	IsActive  bool
 }
 
 type Booking struct {
@@ -2412,6 +2393,9 @@ type Booking struct {
 	RespondedBy      *uuid.UUID
 	RespondedAt      *time.Time
 	CreatedAt        time.Time
+	Intake           json.RawMessage
+	ApprovedAt       *time.Time
+	ApprovedBy       *uuid.UUID
 }
 
 type Branch struct {
@@ -2433,63 +2417,6 @@ type Branch struct {
 	Version            int32
 }
 
-type CashClosing struct {
-	ID           uuid.UUID
-	BranchID     uuid.UUID
-	BusinessDate time.Time
-	Expected     json.RawMessage
-	CountedCash  int64
-	Difference   int64
-	Note         *string
-	ClosedBy     uuid.UUID
-	ClosedAt     time.Time
-}
-
-type CashHandover struct {
-	ID             uuid.UUID
-	TherapistID    uuid.UUID
-	BranchID       uuid.UUID
-	BusinessDate   time.Time
-	AmountExpected int64
-	AmountReceived *int64
-	PaymentIds     []uuid.UUID
-	Status         HandoverStatus
-	CashierID      *uuid.UUID
-	Note           *string
-	HandedAt       *time.Time
-	ReceivedAt     *time.Time
-	CreatedAt      time.Time
-}
-
-type Commission struct {
-	ID         uuid.UUID
-	StaffID    uuid.UUID
-	SessionID  *uuid.UUID
-	InvoiceID  *uuid.UUID
-	RefundID   *uuid.UUID
-	Period     time.Time
-	Amount     int64
-	Basis      json.RawMessage
-	Status     CommissionStatus
-	ApprovedBy *uuid.UUID
-	ApprovedAt *time.Time
-	PaidAt     *time.Time
-	PaidNote   *string
-	CreatedAt  time.Time
-}
-
-type CommissionRule struct {
-	ID            uuid.UUID
-	Scope         CommissionScope
-	ServiceID     *uuid.UUID
-	StaffID       *uuid.UUID
-	Type          DiscountType
-	Value         int64
-	EffectiveFrom time.Time
-	CreatedBy     *uuid.UUID
-	CreatedAt     time.Time
-}
-
 type Consent struct {
 	ID            uuid.UUID
 	PatientID     uuid.UUID
@@ -2501,86 +2428,6 @@ type Consent struct {
 	AcceptedAt    time.Time
 	Ip            *string
 	UserAgent     *string
-}
-
-type Exercise struct {
-	ID                 uuid.UUID
-	Name               string
-	BodyAreaCodes      []string
-	Level              *string
-	VideoPath          *string
-	VideoUrl           *string
-	Steps              json.RawMessage
-	DefaultSets        *int16
-	DefaultReps        *int16
-	DefaultDurationSec *int32
-	Warnings           *string
-	Status             string
-	ProposedBy         *uuid.UUID
-	CreatedAt          time.Time
-}
-
-type ExerciseLog struct {
-	ID            uuid.UUID
-	ProgramItemID uuid.UUID
-	LogDate       time.Time
-	Done          bool
-	Note          *string
-	PainFlag      bool
-	CreatedAt     time.Time
-}
-
-type ExerciseProgram struct {
-	ID        uuid.UUID
-	PatientID uuid.UUID
-	SessionID *uuid.UUID
-	StaffID   uuid.UUID
-	StartsOn  time.Time
-	EndsOn    time.Time
-	Note      *string
-	Status    ProgramStatus
-	SentAt    *time.Time
-	CreatedAt time.Time
-}
-
-type ExerciseProgramItem struct {
-	ID          uuid.UUID
-	ProgramID   uuid.UUID
-	ExerciseID  uuid.UUID
-	Sets        *int16
-	Reps        *int16
-	DurationSec *int32
-	PerDay      int16
-	SortOrder   int32
-}
-
-type Export struct {
-	ID              uuid.UUID
-	RequestedBy     uuid.UUID
-	Report          string
-	Params          json.RawMessage
-	Format          string
-	IncludeContacts bool
-	Reason          *string
-	Status          ExportStatus
-	FilePath        *string
-	CreatedAt       time.Time
-	FinishedAt      *time.Time
-}
-
-type GatewaySettlement struct {
-	ID             uuid.UUID
-	Gateway        PaymentGateway
-	SettlementDate time.Time
-	GatewayRef     string
-	PaymentID      *uuid.UUID
-	Gross          int64
-	Mdr            int64
-	Net            int64
-	MatchStatus    SettleStatus
-	CheckedBy      *uuid.UUID
-	CheckedNote    *string
-	ImportedAt     time.Time
 }
 
 type HomeVisit struct {
@@ -2608,19 +2455,6 @@ type IdempotencyKey struct {
 	StatusCode   *int32
 	ResponseBody json.RawMessage
 	CreatedAt    time.Time
-}
-
-type Injury struct {
-	ID            uuid.UUID
-	PatientID     uuid.UUID
-	Title         string
-	Cause         NullInjuryCause
-	CauseNote     *string
-	DurationValue *int16
-	DurationUnit  NullDurationUnit
-	FirstSeenOn   time.Time
-	ResolvedOn    *time.Time
-	CreatedAt     time.Time
 }
 
 type Invoice struct {
@@ -2679,23 +2513,6 @@ type LeaveRequest struct {
 	Status     LeaveStatus
 	ApprovalID *uuid.UUID
 	CreatedAt  time.Time
-}
-
-type LegacyRecord struct {
-	ID             int64
-	PatientID      uuid.UUID
-	RecordDate     *time.Time
-	Complaint      *string
-	Cause          *string
-	InjuryDuration *string
-	Analysis       *string
-	Treatment      *string
-	Area           *string
-	CalmingArea    *string
-	Conclusion     *string
-	TherapistName  *string
-	XrayUrl        *string
-	ImportedAt     time.Time
 }
 
 type MessageOutbox struct {
@@ -2883,16 +2700,24 @@ type Payment struct {
 	UpdatedAt           time.Time
 }
 
-type PointsLedger struct {
-	ID        int64
-	PatientID uuid.UUID
-	Delta     int32
-	Reason    PointsReason
-	InvoiceID *uuid.UUID
-	PaymentID *uuid.UUID
-	ExpiresAt *time.Time
-	Note      *string
-	CreatedAt time.Time
+type Pemeriksaan struct {
+	ID             int64
+	PatientID      uuid.UUID
+	RecordDate     *time.Time
+	Complaint      *string
+	Cause          *string
+	InjuryDuration *string
+	Analysis       *string
+	Treatment      *string
+	Area           *string
+	CalmingArea    *string
+	Conclusion     *string
+	TherapistName  *string
+	XrayUrl        *string
+	CreatedAt      time.Time
+	CreatedBy      *uuid.UUID
+	UpdatedAt      time.Time
+	BookingID      *uuid.UUID
 }
 
 type QuietHour struct {
@@ -2917,45 +2742,6 @@ type Receipt struct {
 type ReceiptCounter struct {
 	BranchID  uuid.UUID
 	LastValue int32
-}
-
-type Referral struct {
-	ID                uuid.UUID
-	ReferrerPatientID uuid.UUID
-	RefereePatientID  uuid.UUID
-	Status            string
-	RewardedAt        *time.Time
-	CreatedAt         time.Time
-}
-
-type Refund struct {
-	ID                uuid.UUID
-	InvoiceID         uuid.UUID
-	PaymentID         *uuid.UUID
-	Kind              RefundKind
-	Amount            int64
-	ReasonCode        string
-	Note              *string
-	Method            string
-	ProofAttachmentID *uuid.UUID
-	Impact            json.RawMessage
-	Status            RefundStatus
-	ApprovalID        *uuid.UUID
-	RequestedBy       uuid.UUID
-	ProcessedBy       *uuid.UUID
-	ProcessedAt       *time.Time
-	GatewayRef        *string
-	CreatedAt         time.Time
-}
-
-type RescheduleRequest struct {
-	ID            uuid.UUID
-	SessionID     uuid.UUID
-	RequestedBy   uuid.UUID
-	Reason        string
-	ProposedStart *time.Time
-	Status        string
-	CreatedAt     time.Time
 }
 
 type Room struct {
@@ -3014,49 +2800,6 @@ type Session struct {
 	Version           int32
 }
 
-type SessionBodyArea struct {
-	SessionID uuid.UUID
-	AreaCode  string
-	Side      BodySide
-	Mode      BodyMode
-}
-
-type SessionRecord struct {
-	SessionID           uuid.UUID
-	Complaint           string
-	InjuryID            *uuid.UUID
-	Cause               NullInjuryCause
-	CauseNote           *string
-	InjuryDurationValue *int16
-	InjuryDurationUnit  NullDurationUnit
-	Analysis            *string
-	Conclusion          *string
-	PainBefore          *int16
-	PainAfter           *int16
-	Treatments          []string
-	TreatmentNote       *string
-	ExtraPoints         int16
-	InjurySurcharge     bool
-	SummarySentAt       *time.Time
-	CreatedBy           uuid.UUID
-	CreatedAt           time.Time
-	UpdatedAt           time.Time
-	Version             int32
-	DeletedAt           *time.Time
-	DeletedBy           *uuid.UUID
-}
-
-type SessionRecordRevision struct {
-	ID        int64
-	SessionID uuid.UUID
-	Kind      string
-	Version   *int32
-	Snapshot  json.RawMessage
-	ActorID   uuid.UUID
-	DeviceID  *string
-	At        time.Time
-}
-
 type Staff struct {
 	ID                 uuid.UUID
 	LegacyUserID       *int64
@@ -3091,38 +2834,4 @@ type Template struct {
 	Content   json.RawMessage
 	IsActive  bool
 	UpdatedAt time.Time
-}
-
-type VPatientLastVisit struct {
-	PatientID   uuid.UUID
-	LastVisitAt interface{}
-}
-
-type VPointsBalance struct {
-	PatientID uuid.UUID
-	Balance   int32
-}
-
-type Voucher struct {
-	ID              uuid.UUID
-	Code            string
-	Type            DiscountType
-	Value           int64
-	MinAmount       int64
-	ServiceIds      []uuid.UUID
-	BranchIds       []uuid.UUID
-	StartsAt        time.Time
-	EndsAt          time.Time
-	QuotaTotal      *int32
-	QuotaPerPatient *int32
-	IsActive        bool
-	CreatedAt       time.Time
-}
-
-type VoucherRedemption struct {
-	VoucherID  uuid.UUID
-	InvoiceID  uuid.UUID
-	PatientID  uuid.UUID
-	Amount     int64
-	RedeemedAt time.Time
 }

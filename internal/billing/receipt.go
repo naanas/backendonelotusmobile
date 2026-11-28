@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/onelotuspt/api/internal/app"
 	"github.com/onelotuspt/api/internal/db"
 	"github.com/onelotuspt/api/internal/platform/apperr"
@@ -84,11 +83,7 @@ func (s *Service) createReceipt(ctx context.Context, q *db.Queries, inv db.Invoi
 		snap.Items = append(snap.Items, ReceiptItem{ID: it.ID, Kind: string(it.Kind), ServiceID: it.ServiceID, PackageID: it.PackageID,
 			Description: it.Description, Qty: it.Qty, UnitPrice: it.UnitPrice, Amount: it.Amount})
 	}
-	code := ""
-	if inv.VoucherID != nil {
-		code, _ = q.VoucherCode(ctx, *inv.VoucherID)
-	}
-	snap.Breakdown = map[string]any{"subtotal": inv.Subtotal, "member_discount": inv.MemberDiscount, "voucher_code": code,
+	snap.Breakdown = map[string]any{"subtotal": inv.Subtotal, "member_discount": inv.MemberDiscount, "voucher_code": "",
 		"voucher_discount": inv.VoucherDiscount, "manual_discount": inv.ManualDiscount, "points_used": inv.PointsUsed,
 		"points_discount": inv.PointsDiscount, "total": inv.Total, "paid": inv.PaidAmount}
 	var collectors []string
@@ -152,35 +147,6 @@ func (s *Service) receipt(ctx context.Context, id uuid.UUID) (db.Receipt, db.Inv
 func (s *Service) Receipt(ctx context.Context, id uuid.UUID) (db.Receipt, error) {
 	r, _, err := s.receipt(ctx, id)
 	return r, err
-}
-
-// SendReceipt: antre WA struk ke pasien (dikirim worker outbox).
-func (s *Service) SendReceipt(ctx context.Context, id uuid.UUID) error {
-	r, inv, err := s.receipt(ctx, id)
-	if err != nil {
-		return err
-	}
-	return s.d.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error {
-		pt, err := q.GetPatient(ctx, inv.PatientID)
-		if err != nil {
-			return err
-		}
-		if pt.Phone == nil {
-			return apperr.Field("phone", "Pasien belum punya nomor HP.")
-		}
-		var snap Snapshot
-		_ = json.Unmarshal(r.Snapshot, &snap)
-		vars, _ := json.Marshal(map[string]any{"nama": pt.Name, "struk": r.Number, "total": snap.Breakdown["total"], "cabang": snap.Branch.Name})
-		if err := q.QueueMessage(ctx, db.QueueMessageParams{Channel: db.ChannelWhatsapp, Recipient: *pt.Phone, TemplateKey: ptr("receipt"),
-			Variables: vars, RelatedType: ptr("receipt"), RelatedID: &r.ID}); err != nil {
-			return err
-		}
-		if err := q.MarkReceiptSent(ctx, r.ID); err != nil {
-			return err
-		}
-		return app.Audit(ctx, q, app.AuditEntry{Action: "send_receipt", ObjectType: "receipt", ObjectID: r.ID.String(),
-			PatientID: &inv.PatientID, BranchID: &inv.BranchID})
-	})
 }
 
 func rupiah(v any) string {

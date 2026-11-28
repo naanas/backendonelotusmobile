@@ -1,8 +1,6 @@
 package http
 
 import (
-	"encoding/json"
-	"io"
 	nethttp "net/http"
 	"strconv"
 
@@ -10,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/onelotuspt/api/internal/platform/apperr"
 	"github.com/onelotuspt/api/internal/platform/principal"
-	"github.com/onelotuspt/api/internal/uploads"
 )
 
 // ---- isi lampiran (di luar spec; enkripsi di server) ----
@@ -34,29 +31,6 @@ func staffRequest(w nethttp.ResponseWriter, r *nethttp.Request) bool {
 		return true
 	}
 	return false
-}
-
-func (s *Server) uploadContent(w nethttp.ResponseWriter, r *nethttp.Request) {
-	if !staffRequest(w, r) {
-		return
-	}
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		apperr.Write(w, r, apperr.NotFound("Lampiran tidak ditemukan."))
-		return
-	}
-	data, err := io.ReadAll(nethttp.MaxBytesReader(w, r.Body, uploads.MaxBytes))
-	if err != nil {
-		apperr.Write(w, r, apperr.Field("size_bytes", "Ukuran file maksimal 10 MB."))
-		return
-	}
-	a, err := s.svc.Uploads.PutContent(r.Context(), id, data)
-	if err != nil {
-		apperr.Write(w, r, err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"data": attachmentOut(a)})
 }
 
 func (s *Server) attachmentContent(w nethttp.ResponseWriter, r *nethttp.Request) {

@@ -5,8 +5,6 @@ SELECT sqlc.embed(s), p.number AS patient_number, p.name AS patient_name, p.birt
        sv.name AS service_name, sv.duration_min AS service_duration,
        t.name AS therapist_name, r.name AS room_name, r.capacity AS room_capacity,
        iv.status AS invoice_status,
-       (sr.session_id IS NOT NULL AND sr.deleted_at IS NULL AND sr.pain_before IS NOT NULL AND sr.pain_after IS NOT NULL
-        AND cardinality(sr.treatments) > 0)::bool AS record_complete,
        (NOT EXISTS (SELECT 1 FROM sessions s2 WHERE s2.patient_id = s.patient_id AND s2.status = 'completed' AND s2.id <> s.id)
         AND NOT EXISTS (SELECT 1 FROM pemeriksaan lr WHERE lr.patient_id = s.patient_id))::bool AS is_new_patient
 FROM sessions s
@@ -15,61 +13,9 @@ JOIN services sv ON sv.id = s.service_id
 LEFT JOIN staff t ON t.id = s.therapist_id
 LEFT JOIN rooms r ON r.id = s.room_id
 LEFT JOIN invoices iv ON iv.session_id = s.id
-LEFT JOIN session_records sr ON sr.session_id = s.id
 WHERE s.id = $1;
 
 -- Jadwal (urut waktu naik). Kursor = (scheduled_start, id) baris terakhir.
--- name: ListSessions :many
-SELECT sqlc.embed(s), p.number AS patient_number, p.name AS patient_name, p.birth_date AS patient_birth_date,
-       p.gender AS patient_gender, p.phone AS patient_phone, p.is_archived AS patient_archived,
-       sv.name AS service_name, sv.duration_min AS service_duration,
-       t.name AS therapist_name, r.name AS room_name, r.capacity AS room_capacity,
-       iv.status AS invoice_status,
-       (sr.session_id IS NOT NULL AND sr.deleted_at IS NULL AND sr.pain_before IS NOT NULL AND sr.pain_after IS NOT NULL
-        AND cardinality(sr.treatments) > 0)::bool AS record_complete,
-       (NOT EXISTS (SELECT 1 FROM sessions s2 WHERE s2.patient_id = s.patient_id AND s2.status = 'completed' AND s2.id <> s.id)
-        AND NOT EXISTS (SELECT 1 FROM pemeriksaan lr WHERE lr.patient_id = s.patient_id))::bool AS is_new_patient
-FROM sessions s
-JOIN patients p ON p.id = s.patient_id
-JOIN services sv ON sv.id = s.service_id
-LEFT JOIN staff t ON t.id = s.therapist_id
-LEFT JOIN rooms r ON r.id = s.room_id
-LEFT JOIN invoices iv ON iv.session_id = s.id
-LEFT JOIN session_records sr ON sr.session_id = s.id
-WHERE (sqlc.narg(branch_id)::uuid IS NULL OR s.branch_id = sqlc.narg(branch_id)::uuid)
-  AND (sqlc.narg(therapist_id)::uuid IS NULL OR s.therapist_id = sqlc.narg(therapist_id)::uuid)
-  AND (sqlc.narg(patient_id)::uuid IS NULL OR s.patient_id = sqlc.narg(patient_id)::uuid)
-  AND (sqlc.narg(statuses)::text[] IS NULL OR s.status::text = ANY (sqlc.narg(statuses)::text[]))  -- text[]: pgx tidak kenal array enum
-  AND (sqlc.narg(from_at)::timestamptz IS NULL OR s.scheduled_start >= sqlc.narg(from_at)::timestamptz)
-  AND (sqlc.narg(to_at)::timestamptz IS NULL OR s.scheduled_start < sqlc.narg(to_at)::timestamptz)
-  AND (sqlc.narg(needs_action)::bool IS NULL OR s.needs_action = sqlc.narg(needs_action)::bool)
-  AND (sqlc.narg(after_at)::timestamptz IS NULL OR (s.scheduled_start, s.id) > (sqlc.narg(after_at)::timestamptz, sqlc.narg(after_id)::uuid))
-ORDER BY s.scheduled_start, s.id
-LIMIT sqlc.arg(lim);
-
--- Riwayat sesi pasien (terbaru dulu).
--- name: ListPatientSessions :many
-SELECT sqlc.embed(s), p.number AS patient_number, p.name AS patient_name, p.birth_date AS patient_birth_date,
-       p.gender AS patient_gender, p.phone AS patient_phone, p.is_archived AS patient_archived,
-       sv.name AS service_name, sv.duration_min AS service_duration,
-       t.name AS therapist_name, r.name AS room_name, r.capacity AS room_capacity,
-       iv.status AS invoice_status,
-       (sr.session_id IS NOT NULL AND sr.deleted_at IS NULL AND sr.pain_before IS NOT NULL AND sr.pain_after IS NOT NULL
-        AND cardinality(sr.treatments) > 0)::bool AS record_complete,
-       false::bool AS is_new_patient
-FROM sessions s
-JOIN patients p ON p.id = s.patient_id
-JOIN services sv ON sv.id = s.service_id
-LEFT JOIN staff t ON t.id = s.therapist_id
-LEFT JOIN rooms r ON r.id = s.room_id
-LEFT JOIN invoices iv ON iv.session_id = s.id
-LEFT JOIN session_records sr ON sr.session_id = s.id
-WHERE s.patient_id = sqlc.arg(patient_id)
-  AND (sqlc.narg(therapist_id)::uuid IS NULL OR s.therapist_id = sqlc.narg(therapist_id)::uuid)
-  AND (sqlc.narg(before_at)::timestamptz IS NULL OR (s.scheduled_start, s.id) < (sqlc.narg(before_at)::timestamptz, sqlc.narg(before_id)::uuid))
-ORDER BY s.scheduled_start DESC, s.id DESC
-LIMIT sqlc.arg(lim);
-
 -- name: GetSessionForUpdate :one
 SELECT * FROM sessions WHERE id = $1 FOR UPDATE;
 
@@ -142,12 +88,6 @@ INSERT INTO sessions (id, branch_id, patient_id, service_id, therapist_id, room_
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 RETURNING *;
 
--- name: RescheduleSession :one
-UPDATE sessions SET therapist_id = $2, room_id = $3, scheduled_start = $4, scheduled_end = $5,
-  needs_action = false, status_reason = coalesce(sqlc.narg(note), status_reason)
-WHERE id = $1
-RETURNING *;
-
 -- name: SetSessionStatus :one
 UPDATE sessions SET status = sqlc.arg(status),
   status_reason = coalesce(sqlc.narg(reason), status_reason),
@@ -156,30 +96,3 @@ UPDATE sessions SET status = sqlc.arg(status),
   ended_at = CASE WHEN sqlc.arg(status) = 'completed'::session_status THEN sqlc.arg(at) ELSE ended_at END
 WHERE id = sqlc.arg(id)
 RETURNING *;
-
--- name: CreateRescheduleRequest :one
-INSERT INTO reschedule_requests (session_id, requested_by, reason, proposed_start)
-VALUES ($1, $2, $3, $4) RETURNING *;
-
--- name: GetHomeVisit :one
-SELECT * FROM home_visits WHERE session_id = $1;
-
--- name: GetRecordBrief :one
-SELECT complaint, pain_before, pain_after, cardinality(treatments)::int AS treatment_count,
-  (SELECT count(*) FROM session_body_areas a WHERE a.session_id = r.session_id)::int AS area_count,
-  extra_points, injury_surcharge, deleted_at
-FROM session_records r WHERE r.session_id = $1;
-
--- Pasien wajib lengkap sebelum "arrive" (§7.1): HP & tanggal lahir.
--- name: PatientComplete :one
-SELECT (phone IS NOT NULL AND birth_date IS NOT NULL)::bool FROM patients WHERE id = $1;
-
--- name: CreateDraftInvoice :one
-INSERT INTO invoices (branch_id, patient_id, session_id, kind, status, subtotal, total)
-VALUES ($1, $2, $3, 'session', 'draft', $4, $4)
-ON CONFLICT (session_id) DO NOTHING
-RETURNING id;
-
--- name: InsertInvoiceItem :exec
-INSERT INTO invoice_items (invoice_id, kind, service_id, description, qty, unit_price, amount, sort_order)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8);

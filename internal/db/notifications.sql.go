@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createNotification = `-- name: CreateNotification :exec
@@ -40,81 +39,6 @@ func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotification
 		arg.Data,
 	)
 	return err
-}
-
-const deleteNotification = `-- name: DeleteNotification :execrows
-UPDATE notifications SET deleted_at = now()
-WHERE id = $1 AND recipient_type = $2 AND recipient_id = $3 AND deleted_at IS NULL
-`
-
-type DeleteNotificationParams struct {
-	ID            uuid.UUID
-	RecipientType SubjectType
-	RecipientID   uuid.UUID
-}
-
-func (q *Queries) DeleteNotification(ctx context.Context, arg DeleteNotificationParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteNotification, arg.ID, arg.RecipientType, arg.RecipientID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const getQuietHours = `-- name: GetQuietHours :one
-SELECT subject_type, subject_id, starts, ends, enabled FROM quiet_hours WHERE subject_type = $1 AND subject_id = $2
-`
-
-type GetQuietHoursParams struct {
-	SubjectType SubjectType
-	SubjectID   uuid.UUID
-}
-
-func (q *Queries) GetQuietHours(ctx context.Context, arg GetQuietHoursParams) (QuietHour, error) {
-	row := q.db.QueryRow(ctx, getQuietHours, arg.SubjectType, arg.SubjectID)
-	var i QuietHour
-	err := row.Scan(
-		&i.SubjectType,
-		&i.SubjectID,
-		&i.Starts,
-		&i.Ends,
-		&i.Enabled,
-	)
-	return i, err
-}
-
-const listNotificationPrefs = `-- name: ListNotificationPrefs :many
-SELECT type, enabled FROM notification_prefs WHERE subject_type = $1 AND subject_id = $2
-`
-
-type ListNotificationPrefsParams struct {
-	SubjectType SubjectType
-	SubjectID   uuid.UUID
-}
-
-type ListNotificationPrefsRow struct {
-	Type    string
-	Enabled bool
-}
-
-func (q *Queries) ListNotificationPrefs(ctx context.Context, arg ListNotificationPrefsParams) ([]ListNotificationPrefsRow, error) {
-	rows, err := q.db.Query(ctx, listNotificationPrefs, arg.SubjectType, arg.SubjectID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListNotificationPrefsRow
-	for rows.Next() {
-		var i ListNotificationPrefsRow
-		if err := rows.Scan(&i.Type, &i.Enabled); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listNotifications = `-- name: ListNotifications :many
@@ -188,70 +112,5 @@ type MarkAllNotificationsReadParams struct {
 
 func (q *Queries) MarkAllNotificationsRead(ctx context.Context, arg MarkAllNotificationsReadParams) error {
 	_, err := q.db.Exec(ctx, markAllNotificationsRead, arg.RecipientType, arg.RecipientID)
-	return err
-}
-
-const markNotificationRead = `-- name: MarkNotificationRead :execrows
-UPDATE notifications SET read_at = COALESCE(read_at, now())
-WHERE id = $1 AND recipient_type = $2 AND recipient_id = $3 AND deleted_at IS NULL
-`
-
-type MarkNotificationReadParams struct {
-	ID            uuid.UUID
-	RecipientType SubjectType
-	RecipientID   uuid.UUID
-}
-
-func (q *Queries) MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) (int64, error) {
-	result, err := q.db.Exec(ctx, markNotificationRead, arg.ID, arg.RecipientType, arg.RecipientID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const upsertNotificationPref = `-- name: UpsertNotificationPref :exec
-INSERT INTO notification_prefs (subject_type, subject_id, type, enabled) VALUES ($1, $2, $3, $4)
-ON CONFLICT (subject_type, subject_id, type) DO UPDATE SET enabled = EXCLUDED.enabled
-`
-
-type UpsertNotificationPrefParams struct {
-	SubjectType SubjectType
-	SubjectID   uuid.UUID
-	Type        string
-	Enabled     bool
-}
-
-func (q *Queries) UpsertNotificationPref(ctx context.Context, arg UpsertNotificationPrefParams) error {
-	_, err := q.db.Exec(ctx, upsertNotificationPref,
-		arg.SubjectType,
-		arg.SubjectID,
-		arg.Type,
-		arg.Enabled,
-	)
-	return err
-}
-
-const upsertQuietHours = `-- name: UpsertQuietHours :exec
-INSERT INTO quiet_hours (subject_type, subject_id, starts, ends, enabled) VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (subject_type, subject_id) DO UPDATE SET starts = EXCLUDED.starts, ends = EXCLUDED.ends, enabled = EXCLUDED.enabled
-`
-
-type UpsertQuietHoursParams struct {
-	SubjectType SubjectType
-	SubjectID   uuid.UUID
-	Starts      pgtype.Time
-	Ends        pgtype.Time
-	Enabled     bool
-}
-
-func (q *Queries) UpsertQuietHours(ctx context.Context, arg UpsertQuietHoursParams) error {
-	_, err := q.db.Exec(ctx, upsertQuietHours,
-		arg.SubjectType,
-		arg.SubjectID,
-		arg.Starts,
-		arg.Ends,
-		arg.Enabled,
-	)
 	return err
 }

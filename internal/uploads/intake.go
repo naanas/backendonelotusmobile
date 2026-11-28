@@ -142,21 +142,6 @@ func (s *Service) BookingAttachments(ctx context.Context, bookingID uuid.UUID) (
 	return list, nil
 }
 
-// SessionIntakeAttachments: file form web dari booking asal sesi (dibuka terapis di rekam sesi).
-func (s *Service) SessionIntakeAttachments(ctx context.Context, sessionID uuid.UUID) ([]db.Attachment, error) {
-	v, err := s.d.Q.GetSessionView(ctx, sessionID)
-	if app.IsNoRows(err) {
-		return nil, apperr.NotFound("Sesi tidak ditemukan.")
-	}
-	if err != nil {
-		return nil, err
-	}
-	if v.Session.BookingID == nil {
-		return []db.Attachment{}, nil
-	}
-	return s.BookingAttachments(ctx, *v.Session.BookingID)
-}
-
 // intakeOwner: hak lihat lampiran form web = staf di cabang booking (rontgen tetap butuh xray.read).
 func (s *Service) intakeOwner(ctx context.Context, q *db.Queries, bookingID uuid.UUID, write bool) (patientID, branchID uuid.UUID, err error) {
 	p := principal.From(ctx)

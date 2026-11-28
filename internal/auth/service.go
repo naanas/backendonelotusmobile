@@ -311,9 +311,6 @@ func (s *Service) Forgot(ctx context.Context, username, note string) error {
 	})
 }
 
-// SignOutStaff: dipakai owner (nonaktif / reset password / keluarkan semua sesi).
-func (s *Service) Forget(staffID uuid.UUID) { s.cache.forget(staffID) }
-
 func nonEmpty(s string) *string {
 	if strings.TrimSpace(s) == "" {
 		return nil

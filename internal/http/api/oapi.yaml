@@ -6,3 +6,48 @@ generate:
 output: internal/http/api/api.gen.go
 output-options:
   skip-prune: true
+  # Hanya endpoint yang dipakai aplikasi mobile (onelotusmobile), website (onelotusweb) & webhook.
+  include-operation-ids:
+    - deletePatientAddressesId
+    - getAppConfig
+    - getBranches
+    - getMe
+    - getNotifications
+    - getPatientAddresses
+    - getPatientBookings
+    - getPatientCatalog
+    - getPatientConsent
+    - getPatientInvoices
+    - getPatientPackages
+    - getPatientProfile
+    - getPatientSessions
+    - getReceiptsId
+    - getReceiptsIdPdf
+    - getSlots
+    - patchPatientAddressesId
+    - patchPatientProfile
+    - postAuthLogout
+    - postAuthPatientLogin
+    - postAuthPatientOtp
+    - postAuthPatientOtpVerify
+    - postAuthPatientPasswordReset
+    - postAuthPatientRegister
+    - postAuthRefresh
+    - postAuthStaffFirstLogin
+    - postAuthStaffForgot
+    - postAuthStaffLogin
+    - postAuthStaffPassword
+    - postMeDevices
+    - postNotificationsReadAll
+    - postPatientAccountDeletion
+    - postPatientAddresses
+    - postPatientBookings
+    - postPatientBookingsIdCancel
+    - postPatientBookingsIdReschedule
+    - postPatientConsent
+    - postPatientInvoicesIdPay
+    - postPatientLink
+    - postPatientPackagesPurchase
+    - postPatientRegister
+    - postWebhooksPaymentsTripay
+    - postWebhooksWhatsapp

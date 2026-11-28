@@ -24,9 +24,6 @@ func New(width, height float64) *Document {
 	return &Document{Width: width, Height: height, Margin: 28}
 }
 
-// A4 dalam pt.
-func A4() *Document { return New(595, 842) }
-
 func (d *Document) linesPerPage(size float64) int {
 	return int((d.Height - 2*d.Margin) / (size * 1.4))
 }

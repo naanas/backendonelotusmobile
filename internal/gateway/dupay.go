@@ -296,7 +296,3 @@ func (d *Dupay) VerifyCallback(body []byte, signature string) bool {
 	}
 	return hmac.Equal([]byte(strings.ToLower(d.sign(string(body)))), []byte(strings.ToLower(strings.TrimSpace(signature))))
 }
-
-func (d *Dupay) Transactions(_ context.Context, _ int) ([]Transaction, bool, error) {
-	return nil, false, nil
-}

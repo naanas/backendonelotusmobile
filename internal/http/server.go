@@ -19,54 +19,32 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/onelotuspt/api/internal/app"
-	"github.com/onelotuspt/api/internal/approvals"
 	"github.com/onelotuspt/api/internal/auth"
 	"github.com/onelotuspt/api/internal/billing"
-	"github.com/onelotuspt/api/internal/bookings"
-	"github.com/onelotuspt/api/internal/cash"
 	"github.com/onelotuspt/api/internal/catalog"
-	"github.com/onelotuspt/api/internal/commissions"
 	"github.com/onelotuspt/api/internal/events"
-	"github.com/onelotuspt/api/internal/exercises"
 	"github.com/onelotuspt/api/internal/geo"
 	"github.com/onelotuspt/api/internal/http/api"
 	"github.com/onelotuspt/api/internal/klinik"
-	"github.com/onelotuspt/api/internal/notify"
 	"github.com/onelotuspt/api/internal/patientapp"
-	"github.com/onelotuspt/api/internal/patients"
 	"github.com/onelotuspt/api/internal/platform/apperr"
 	"github.com/onelotuspt/api/internal/platform/principal"
-	"github.com/onelotuspt/api/internal/records"
-	"github.com/onelotuspt/api/internal/reports"
 	"github.com/onelotuspt/api/internal/sessions"
-	"github.com/onelotuspt/api/internal/settings"
-	"github.com/onelotuspt/api/internal/staff"
 	"github.com/onelotuspt/api/internal/uploads"
 	"github.com/onelotuspt/api/internal/webform"
 )
 
 // Services: semua service modul yang dipakai handler.
 type Services struct {
-	Auth      *auth.Service
-	Staff     *staff.Service
-	Approvals *approvals.Service
-	Notify    *notify.Service
-	Patients  *patients.Service
-	Sessions  *sessions.Service
-	Records   *records.Service
-	Uploads   *uploads.Service
-	Catalog   *catalog.Service
+	Auth     *auth.Service
+	Sessions *sessions.Service
+	Uploads  *uploads.Service
+	Catalog  *catalog.Service
 
-	Billing     *billing.Service
-	Cash        *cash.Service
-	Commissions *commissions.Service
-	Bookings    *bookings.Service
-	Reports     *reports.Service
-	Settings    *settings.Service
-	Exercises   *exercises.Service
-	PatientApp  *patientapp.Service
-	Geo         *geo.Service
-	WebForm     *webform.Service
+	Billing    *billing.Service
+	PatientApp *patientapp.Service
+	Geo        *geo.Service
+	WebForm    *webform.Service
 	// Klinik: menu staf versi Laravel (Data Pasien, Rekap, Formulir, Export, User Management) di /v1/klinik.
 	Klinik *klinik.Service
 }
@@ -105,26 +83,19 @@ func NewRouter(d *app.Deps, svc Services, bus *events.Bus, waSecret string, moun
 			BaseRouter:       r,
 			ErrorHandlerFunc: func(w nethttp.ResponseWriter, r *nethttp.Request, err error) { apperr.Write(w, r, badRequest(err)) },
 		})
-		// SSE perlu streaming langsung (menimpa rute strict GET /v1/events).
-		r.Get("/v1/events", s.events)
-		// Di luar spec: tagihan sebuah sesi (kartu sesi KS-01/TR-10 → KS-09/TR-10).
-		r.Get("/v1/sessions/{id}/invoice", s.sessionInvoice)
-		// Di luar spec: signed URL foto bukti transfer (KS-15).
-		r.Get("/v1/payments/{id}/proof", s.paymentProof)
-		// Di luar spec: isi lampiran lewat API (dienkripsi/didekripsi server; storage tak pernah dibuka ke klien).
-		r.Put("/v1/uploads/{id}/content", s.uploadContent)
+		// Di luar spec: isi lampiran lewat API (didekripsi server; storage tak pernah dibuka ke klien).
 		r.Get("/v1/attachments/{id}/content", s.attachmentContent)
-		// Di luar spec: kanal bayar + logo + biaya admin dari Dupay (PS-08/PS-09).
+		// Aplikasi pasien: kanal bayar Dupay, estimasi home visit, setujui usulan jam, berkas keluhan.
 		r.Get("/v1/patient/payment-channels", s.patientPaymentChannels)
-		// Di luar spec: alur home visit — estimasi biaya, permintaan booking, setujui usulan jam, info untuk front desk.
 		r.Get("/v1/patient/home-visit/estimate", s.patientHomeVisitEstimate)
 		r.Get("/v1/patient/booking-requests", s.patientBookingRequests)
 		r.Post("/v1/patient/bookings/{id}/accept-proposal", s.patientAcceptProposal)
-		r.Get("/v1/bookings/{id}/home-visit", s.bookingHomeVisit)
-		// Di luar spec: saran alamat (ketik) & alamat dari GPS — form alamat home visit (PS-19).
+		r.Put("/v1/patient/intake-files", s.patientIntakeUpload)
+		r.Post("/v1/patient/bookings/{id}/intake-files", s.patientAttachIntake)
+		// Saran alamat & alamat dari GPS (form alamat home visit).
 		r.Get("/v1/geo/search", s.geoSearch)
 		r.Get("/v1/geo/reverse", s.geoReverse)
-		// Di luar spec: formulir booking website tanpa login (pengganti Google Form) + toggle bayar online (owner).
+		// Formulir booking website (onelotusweb) tanpa login.
 		r.Get("/v1/public/booking-form", s.webFormInfo)
 		r.Get("/v1/public/booking-form/products", s.webFormProducts)
 		r.Get("/v1/public/booking-form/slots", s.webFormSlots)
@@ -132,14 +103,10 @@ func NewRouter(d *app.Deps, svc Services, bus *events.Bus, waSecret string, moun
 		r.Get("/v1/public/booking-form/payment-channels", s.webFormChannels)
 		r.Post("/v1/public/booking-form", s.webFormSubmit)
 		r.Post("/v1/public/booking-form/uploads", s.webFormUpload)
-		r.Get("/v1/bookings/{id}/attachments", s.bookingAttachments)
-		r.Put("/v1/patient/intake-files", s.patientIntakeUpload)
-		r.Post("/v1/patient/bookings/{id}/intake-files", s.patientAttachIntake)
-		r.Get("/v1/sessions/{id}/intake-attachments", s.sessionIntakeAttachments)
 		r.Get("/v1/public/booking-form/invoices/{id}", s.webFormInvoice)
 		r.Post("/v1/public/booking-form/invoices/{id}/pay", s.webFormPay)
-		r.Get("/v1/settings/web-booking", s.webBookingSettings)
-		r.Put("/v1/settings/web-booking", s.webBookingSettings)
+		// Menu Klinik: foto rontgen dari kiriman formulir.
+		r.Get("/v1/bookings/{id}/attachments", s.bookingAttachments)
 		// Webhook Dupay Orchestrator
 		r.Post("/v1/webhooks/payments/dupay", s.webhookDupay)
 		// Menu staf versi Laravel (admin & terapis).
@@ -348,17 +315,6 @@ func asStaff(ctx context.Context) (*principal.Principal, error) {
 	return p, nil
 }
 
-func can(ctx context.Context, perm string) (*principal.Principal, error) {
-	p, err := asStaff(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if !p.Can(perm) {
-		return nil, apperr.Forbidden("")
-	}
-	return p, nil
-}
-
 func ptr[T any](v T) *T { return &v }
 
 func deref[T any](p *T) T {
@@ -397,8 +353,3 @@ func keepPatchBody(next nethttp.Handler) nethttp.Handler {
 }
 
 func bytesReader(b []byte) io.Reader { return bytes.NewReader(b) }
-
-func rawBody(ctx context.Context) map[string]json.RawMessage {
-	m, _ := ctx.Value(rawBodyKey{}).(map[string]json.RawMessage)
-	return m
-}

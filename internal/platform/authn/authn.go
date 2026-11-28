@@ -145,20 +145,6 @@ var dummyHash, _ = HashPassword("onelotus-dummy-password")
 
 func BurnTime(pw string) { _, _ = argon2id.ComparePasswordAndHash(pw, dummyHash) }
 
-// TempPassword: password sementara 10 karakter tanpa huruf yang mudah tertukar.
-func TempPassword() (string, error) {
-	const alphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	var b [10]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", err
-	}
-	out := make([]byte, len(b))
-	for i, v := range b {
-		out[i] = alphabet[int(v)%len(alphabet)]
-	}
-	return string(out), nil
-}
-
 // Secret: kunci turunan (HMAC) untuk tanda tangan internal lain, diturunkan dari seed Ed25519.
 func (s *Signer) Secret() []byte {
 	sum := sha256.Sum256(append([]byte("onelotus-hmac:"), s.priv.Seed()...))

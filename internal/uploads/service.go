@@ -59,10 +59,6 @@ func (s *Service) ready() error {
 	return nil
 }
 
-// UploadPath / ContentPath: alamat API untuk mengunggah (PUT) / mengunduh (GET) isi lampiran.
-func UploadPath(id uuid.UUID) string  { return "/v1/uploads/" + id.String() + "/content" }
-func ContentPath(id uuid.UUID) string { return "/v1/attachments/" + id.String() + "/content" }
-
 type Request struct {
 	ID          *uuid.UUID
 	OwnerType   string
@@ -71,12 +67,6 @@ type Request struct {
 	Mime        string
 	SizeBytes   int64
 	DurationSec *int
-}
-
-type Ticket struct {
-	Attachment db.Attachment
-	UploadURL  string
-	ExpiresAt  time.Time
 }
 
 // owner: cek hak unggah/lihat pada pemilik lampiran; hasil = patient_id + branch untuk path & audit.
@@ -140,92 +130,9 @@ func (s *Service) owner(ctx context.Context, q *db.Queries, ownerType string, ow
 	return uuid.Nil, uuid.Nil, apperr.ErrNotImpl
 }
 
-func (s *Service) RequestUpload(ctx context.Context, in Request) (*Ticket, error) {
-	p, err := staff(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.ready(); err != nil {
-		return nil, err
-	}
-	f := map[string]string{}
-	in.Mime = strings.ToLower(strings.TrimSpace(in.Mime))
-	ext, okMime := mimeExt[in.Mime]
-	if !okMime {
-		f["mime"] = "Jenis file tidak didukung."
-	}
-	if !db.AttachmentKind(in.Kind).Valid() || (in.Kind == "transfer_proof") != (in.OwnerType == "payment") {
-		f["kind"] = "Jenis lampiran tidak dikenal."
-	}
-	if in.SizeBytes <= 0 || in.SizeBytes > maxClinicalBytes {
-		f["size_bytes"] = "Ukuran file maksimal 10 MB."
-	}
-	if in.Kind == "voice" && (in.DurationSec == nil || *in.DurationSec <= 0 || *in.DurationSec > maxVoiceSec) {
-		f["duration_sec"] = "Rekaman suara maksimal 2 menit."
-	}
-	if len(f) > 0 {
-		return nil, apperr.Validation(f)
-	}
-	q := s.d.Q
-	patientID, _, err := s.owner(ctx, q, in.OwnerType, in.OwnerID, true)
-	if err != nil {
-		return nil, err
-	}
-	ownerType := db.AttachmentOwner(in.OwnerType)
-	n, err := q.CountOwnerAttachments(ctx, db.CountOwnerAttachmentsParams{OwnerType: ownerType, OwnerID: in.OwnerID})
-	if err != nil {
-		return nil, err
-	}
-	if n >= maxPerOwner {
-		return nil, apperr.Field("owner_id", "Maksimal 10 lampiran per sesi.")
-	}
-	id := uuid.New()
-	if in.ID != nil {
-		id = *in.ID
-	}
-	sessionPart := in.OwnerID.String()
-	if in.OwnerType == "patient" {
-		sessionPart = "profile"
-	}
-	bucket := clinicalBucketName
-	// Ekstensi .enc: isi objek adalah ciphertext, jenis asli disimpan di kolom mime.
-	object := patientID.String() + "/" + sessionPart + "/" + id.String() + "." + ext + ".enc"
-	if in.OwnerType == "payment" {
-		bucket, object = "payments", in.OwnerID.String()+"/"+id.String()+"."+ext+".enc"
-	}
-	var dur *int32
-	if in.DurationSec != nil {
-		d := int32(*in.DurationSec)
-		dur = &d
-	}
-	a, err := q.CreateAttachment(ctx, db.CreateAttachmentParams{ID: id, OwnerType: ownerType, OwnerID: in.OwnerID,
-		Kind: db.AttachmentKind(in.Kind), StoragePath: bucket + "/" + object, Mime: in.Mime, SizeBytes: in.SizeBytes,
-		DurationSec: dur, UploadedByType: db.SubjectTypeStaff, UploadedBy: &p.ID})
-	if err != nil {
-		if strings.Contains(err.Error(), "23505") {
-			return nil, apperr.Conflict("conflict", "Lampiran dengan id ini sudah ada.")
-		}
-		return nil, err
-	}
-	return &Ticket{Attachment: a, UploadURL: UploadPath(id), ExpiresAt: s.d.Now().Add(uploadTTL)}, nil
-}
-
 func split(path string) (bucket, object string) {
 	bucket, object, _ = strings.Cut(path, "/")
 	return
-}
-
-// own: lampiran yang diunggah pemanggil.
-func (s *Service) own(ctx context.Context, id uuid.UUID) (db.Attachment, error) {
-	p, err := staff(ctx)
-	if err != nil {
-		return db.Attachment{}, err
-	}
-	a, err := s.d.Q.GetAttachment(ctx, id)
-	if app.IsNoRows(err) || (err == nil && (a.UploadedBy == nil || *a.UploadedBy != p.ID)) {
-		return db.Attachment{}, apperr.NotFound("Lampiran tidak ditemukan.")
-	}
-	return a, err
 }
 
 // sniffOK: isi file harus cocok dengan jenis yang diminta (cegah HTML/skrip menyamar jadi gambar).
@@ -234,48 +141,6 @@ func sniffOK(declared string, data []byte) bool {
 	got := http.DetectContentType(data)
 	return got == declared || got == "application/octet-stream" ||
 		(declared == "audio/mp4" && got == "video/mp4") || (declared == "audio/webm" && got == "video/webm")
-}
-
-// PutContent: terima isi file dari aplikasi, enkripsi, simpan ciphertext. Ukuran harus sama dengan tiket.
-func (s *Service) PutContent(ctx context.Context, id uuid.UUID, data []byte) (db.Attachment, error) {
-	if err := s.ready(); err != nil {
-		return db.Attachment{}, err
-	}
-	a, err := s.own(ctx, id)
-	if err != nil {
-		return db.Attachment{}, err
-	}
-	if a.Status == db.UploadStatusUploaded {
-		return db.Attachment{}, apperr.Conflict("conflict", "File sudah terunggah.")
-	}
-	if int64(len(data)) != a.SizeBytes {
-		return db.Attachment{}, apperr.Field("size_bytes", "Ukuran file tidak sama dengan yang diminta.")
-	}
-	if !sniffOK(a.Mime, data) {
-		_, _ = s.d.Q.MarkAttachment(ctx, db.MarkAttachmentParams{ID: id, Status: db.UploadStatusFailed})
-		return db.Attachment{}, apperr.Field("mime", "Isi file tidak sesuai jenisnya.")
-	}
-	sealed, err := s.box.Seal(data, a.ID.String())
-	if err != nil {
-		return db.Attachment{}, err
-	}
-	bucket, object := split(a.StoragePath)
-	if err := s.st.Upload(ctx, bucket, object, "application/octet-stream", sealed); err != nil {
-		return db.Attachment{}, err
-	}
-	return s.d.Q.MarkAttachment(ctx, db.MarkAttachmentParams{ID: id, Status: db.UploadStatusUploaded})
-}
-
-// Complete: konfirmasi (kompatibel dengan alur lama); isi sudah tersimpan oleh PutContent.
-func (s *Service) Complete(ctx context.Context, id uuid.UUID) (db.Attachment, error) {
-	a, err := s.own(ctx, id)
-	if err != nil {
-		return db.Attachment{}, err
-	}
-	if a.Status != db.UploadStatusUploaded {
-		return db.Attachment{}, apperr.Conflict("upload_failed", "File belum terunggah. Ulangi unggah.")
-	}
-	return a, nil
 }
 
 // viewable: lampiran terunggah yang boleh dilihat pemanggil. Rontgen butuh attachments.xray.read.
@@ -303,14 +168,6 @@ func (s *Service) viewable(ctx context.Context, id uuid.UUID) (a db.Attachment, 
 	}
 	patientID, branchID, err = s.owner(ctx, q, string(a.OwnerType), a.OwnerID, false)
 	return
-}
-
-// URL: alamat API isi lampiran (bukan URL storage). Membukanya tetap butuh login + hak akses.
-func (s *Service) URL(ctx context.Context, id uuid.UUID) (string, time.Time, error) {
-	if _, _, _, err := s.viewable(ctx, id); err != nil {
-		return "", time.Time{}, err
-	}
-	return ContentPath(id), s.d.Now().Add(downloadTTL), nil
 }
 
 // Content: unduh ciphertext, dekripsi, catat di audit log. Hasil: mime + isi asli.

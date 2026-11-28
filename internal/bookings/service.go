@@ -35,25 +35,6 @@ type Item struct {
 	SlotStillFree bool
 }
 
-func (s *Service) List(ctx context.Context, status *string, branch *uuid.UUID) ([]Item, error) {
-	p := principal.From(ctx)
-	if !p.Can(principal.SessionsWrite) {
-		return nil, apperr.Forbidden("")
-	}
-	b := p.BranchID
-	if branch != nil {
-		if !p.InBranch(*branch) {
-			return nil, apperr.Forbidden("")
-		}
-		b = *branch
-	}
-	rows, err := s.d.Q.ListBookings(ctx, db.ListBookingsParams{BranchID: &b, Status: status})
-	if err != nil {
-		return nil, err
-	}
-	return s.withSlots(ctx, rows), nil
-}
-
 // ForPatient: booking milik pasien (aplikasi pasien, fase 3).
 func (s *Service) ForPatient(ctx context.Context, patientID uuid.UUID) ([]Item, error) {
 	rows, err := s.d.Q.ListBookings(ctx, db.ListBookingsParams{PatientID: &patientID})
@@ -302,17 +283,6 @@ func (s *Service) AcceptProposal(ctx context.Context, id, patientID uuid.UUID) e
 		return app.Audit(ctx, q, app.AuditEntry{Action: "accept_proposal", ObjectType: "booking", ObjectID: id.String(), BranchID: &b.BranchID,
 			PatientID: b.PatientID, Meta: map[string]any{"session_id": v.Session.ID}})
 	})
-}
-
-func (s *Service) Propose(ctx context.Context, id uuid.UUID, in Decision) (Item, error) {
-	if in.ProposedStart == nil {
-		return Item{}, apperr.Field("proposed_start", "Pilih jam usulan.")
-	}
-	if !in.ProposedStart.After(s.d.Now()) {
-		return Item{}, apperr.Field("proposed_start", "Jam usulan sudah lewat.")
-	}
-	return s.respond(ctx, id, db.BookingStatusProposed, in, "booking_proposed",
-		map[string]any{"jam": in.ProposedStart.In(sessions.Jakarta).Format("02/01 15:04")})
 }
 
 // Reject: alasan wajib. TODO(workshop): DP booking dikembalikan otomatis bila DP diwajibkan (§18 no. 6).

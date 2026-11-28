@@ -5,7 +5,6 @@ package notify
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -174,11 +173,6 @@ func afterQuiet(now time.Time, start, end int64) time.Time {
 	return t
 }
 
-// Owners: semua owner aktif (opsional per cabang) — penerima approval.new.
-func Owners(ctx context.Context, q *db.Queries, branch *uuid.UUID) ([]uuid.UUID, error) {
-	return q.StaffIDsWithRole(ctx, db.StaffIDsWithRoleParams{Role: db.StaffRoleOwner, BranchID: branch})
-}
-
 // ---- Service: daftar & pengaturan notifikasi milik pemanggil ----
 
 type Service struct{ Q *db.Queries }
@@ -187,28 +181,6 @@ type Settings struct {
 	Types                map[string]bool
 	QuietStart, QuietEnd string
 	QuietEnabled         bool
-}
-
-func (s *Service) Settings(ctx context.Context, kind db.SubjectType, id uuid.UUID) (Settings, error) {
-	out := Settings{Types: map[string]bool{}, QuietStart: "21:00", QuietEnd: "07:00"}
-	prefs, err := s.Q.ListNotificationPrefs(ctx, db.ListNotificationPrefsParams{SubjectType: kind, SubjectID: id})
-	if err != nil {
-		return out, err
-	}
-	for _, p := range prefs {
-		out.Types[p.Type] = p.Enabled
-	}
-	qh, err := s.Q.GetQuietHours(ctx, db.GetQuietHoursParams{SubjectType: kind, SubjectID: id})
-	if err == nil {
-		out.QuietEnabled = qh.Enabled
-		out.QuietStart, out.QuietEnd = clock(qh.Starts.Microseconds), clock(qh.Ends.Microseconds)
-	}
-	return out, nil
-}
-
-func clock(us int64) string {
-	m := us / 60_000_000
-	return fmt.Sprintf("%02d:%02d", m/60, m%60)
 }
 
 // TypeLocked: jenis yang tidak bisa dimatikan.
@@ -221,15 +193,6 @@ func TypeLocked(t string) bool {
 	for _, x := range StaffTypes {
 		if x.Key == t {
 			return x.Locked
-		}
-	}
-	return false
-}
-
-func KnownType(t string) bool {
-	for _, x := range StaffTypes {
-		if x.Key == t {
-			return true
 		}
 	}
 	return false
