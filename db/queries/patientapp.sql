@@ -62,11 +62,12 @@ SELECT * FROM branches WHERE is_active ORDER BY name;
 
 -- ---- sesi versi pasien ----
 -- Riwayat jadwal pasien (Jadwal saya → Riwayat): sesi yang sudah selesai.
--- name: PatientCompletedSessions :many
-SELECT se.id, se.scheduled_start, sv.name AS service_name, coalesce(st.name, '')::text AS therapist_name
-FROM sessions se JOIN services sv ON sv.id = se.service_id LEFT JOIN staff st ON st.id = se.therapist_id
-WHERE se.patient_id = $1 AND se.status = 'completed'
-ORDER BY se.scheduled_start DESC LIMIT 100;
+-- name: PatientPemeriksaan :many
+-- Riwayat pemeriksaan versi pasien: tanpa analisa, penyebab & rontgen (catatan internal terapis).
+SELECT id, coalesce(record_date, (created_at AT TIME ZONE 'Asia/Jakarta')::date)::date AS tanggal,
+  complaint, treatment, calming_area, conclusion, therapist_name
+FROM pemeriksaan WHERE patient_id = $1
+ORDER BY tanggal DESC, id DESC LIMIT 100;
 
 -- name: PatientInvoices :many
 SELECT * FROM invoices WHERE patient_id = $1 AND status <> 'draft'

@@ -353,23 +353,6 @@ func (s *Server) PostPatientBookingsIdCancel(ctx context.Context, req api.PostPa
 // ---- riwayat jadwal pasien ----
 
 // GET /v1/patient/sessions — sesi yang sudah selesai (Jadwal saya → Riwayat): tanggal, layanan, terapis.
-func (s *Server) GetPatientSessions(ctx context.Context, _ api.GetPatientSessionsRequestObject) (api.GetPatientSessionsResponseObject, error) {
-	pid, err := patientapp.Me(ctx)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := s.d.Q.PatientCompletedSessions(ctx, pid)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]api.PatientSessionSummary, len(rows))
-	for i, r := range rows {
-		out[i] = api.PatientSessionSummary{SessionId: r.ID, Date: r.ScheduledStart.UTC(), ServiceName: ptr(r.ServiceName),
-			TherapistName: ptr(r.TherapistName)}
-	}
-	return api.GetPatientSessions200JSONResponse{Data: out, Page: api.PageInfo{}}, nil
-}
-
 // ---- tagihan, paket, poin, hapus akun ----
 
 func (s *Server) GetPatientInvoices(ctx context.Context, req api.GetPatientInvoicesRequestObject) (api.GetPatientInvoicesResponseObject, error) {

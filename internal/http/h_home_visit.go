@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/onelotuspt/api/internal/patientapp"
 	"github.com/onelotuspt/api/internal/platform/apperr"
 	"github.com/onelotuspt/api/internal/platform/principal"
 )
@@ -93,4 +94,37 @@ func (s *Server) patientBookingRequests(w nethttp.ResponseWriter, r *nethttp.Req
 		return
 	}
 	writeData(w, list)
+}
+
+type pemeriksaanPasien struct {
+	ID            int64   `json:"id"`
+	Date          string  `json:"date"`
+	Complaint     *string `json:"complaint"`
+	Treatment     *string `json:"treatment"`
+	CalmingArea   *string `json:"calming_area"`
+	Conclusion    *string `json:"conclusion"`
+	TherapistName *string `json:"therapist_name"`
+}
+
+// patientPemeriksaan: riwayat sesi pasien (PS-12) dari data Pemeriksaan klinik.
+func (s *Server) patientPemeriksaan(w nethttp.ResponseWriter, r *nethttp.Request) {
+	if !signedIn(w, r) {
+		return
+	}
+	pid, err := patientapp.Me(r.Context())
+	if err != nil {
+		apperr.Write(w, r, err)
+		return
+	}
+	rows, err := s.d.Q.PatientPemeriksaan(r.Context(), pid)
+	if err != nil {
+		apperr.Write(w, r, err)
+		return
+	}
+	out := make([]pemeriksaanPasien, len(rows))
+	for i, x := range rows {
+		out[i] = pemeriksaanPasien{ID: x.ID, Date: x.Tanggal.Format("2006-01-02"), Complaint: x.Complaint, Treatment: x.Treatment,
+			CalmingArea: x.CalmingArea, Conclusion: x.Conclusion, TherapistName: x.TherapistName}
+	}
+	writeData(w, out)
 }

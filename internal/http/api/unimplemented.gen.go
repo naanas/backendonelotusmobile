@@ -161,10 +161,6 @@ func (StrictUnimplemented) PostPatientRegister(context.Context, PostPatientRegis
 	return nil, ErrNotImplemented
 }
 
-func (StrictUnimplemented) GetPatientSessions(context.Context, GetPatientSessionsRequestObject) (GetPatientSessionsResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
 func (StrictUnimplemented) GetReceiptsId(context.Context, GetReceiptsIdRequestObject) (GetReceiptsIdResponseObject, error) {
 	return nil, ErrNotImplemented
 }

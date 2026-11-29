@@ -2966,9 +2966,6 @@ type ServerInterface interface {
 	// Daftar pasien baru dari app
 	// (POST /v1/patient/register)
 	PostPatientRegister(w http.ResponseWriter, r *http.Request)
-	// Riwayat sesi versi pasien
-	// (GET /v1/patient/sessions)
-	GetPatientSessions(w http.ResponseWriter, r *http.Request)
 	// Isi struk
 	// (GET /v1/receipts/{id})
 	GetReceiptsId(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetReceiptsIdParams)
@@ -3209,12 +3206,6 @@ func (_ Unimplemented) PatchPatientProfile(w http.ResponseWriter, r *http.Reques
 // Daftar pasien baru dari app
 // (POST /v1/patient/register)
 func (_ Unimplemented) PostPatientRegister(w http.ResponseWriter, r *http.Request) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// Riwayat sesi versi pasien
-// (GET /v1/patient/sessions)
-func (_ Unimplemented) GetPatientSessions(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -4345,26 +4336,6 @@ func (siw *ServerInterfaceWrapper) PostPatientRegister(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
-// GetPatientSessions operation middleware
-func (siw *ServerInterfaceWrapper) GetPatientSessions(w http.ResponseWriter, r *http.Request) {
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, BearerScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetPatientSessions(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // GetReceiptsId operation middleware
 func (siw *ServerInterfaceWrapper) GetReceiptsId(w http.ResponseWriter, r *http.Request) {
 
@@ -4812,9 +4783,6 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/patient/register", wrapper.PostPatientRegister)
-	})
-	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/v1/patient/sessions", wrapper.GetPatientSessions)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/receipts/{id}", wrapper.GetReceiptsId)
@@ -6389,43 +6357,6 @@ func (response PostPatientRegister422JSONResponse) VisitPostPatientRegisterRespo
 	return json.NewEncoder(w).Encode(response)
 }
 
-type GetPatientSessionsRequestObject struct {
-}
-
-type GetPatientSessionsResponseObject interface {
-	VisitGetPatientSessionsResponse(w http.ResponseWriter) error
-}
-
-type GetPatientSessions200JSONResponse struct {
-	Data []PatientSessionSummary `json:"data"`
-	Page PageInfo                `json:"page"`
-}
-
-func (response GetPatientSessions200JSONResponse) VisitGetPatientSessionsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type GetPatientSessions401JSONResponse Error
-
-func (response GetPatientSessions401JSONResponse) VisitGetPatientSessionsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type GetPatientSessions403JSONResponse Error
-
-func (response GetPatientSessions403JSONResponse) VisitGetPatientSessionsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
 type GetReceiptsIdRequestObject struct {
 	Id     openapi_types.UUID `json:"id"`
 	Params GetReceiptsIdParams
@@ -6727,9 +6658,6 @@ type StrictServerInterface interface {
 	// Daftar pasien baru dari app
 	// (POST /v1/patient/register)
 	PostPatientRegister(ctx context.Context, request PostPatientRegisterRequestObject) (PostPatientRegisterResponseObject, error)
-	// Riwayat sesi versi pasien
-	// (GET /v1/patient/sessions)
-	GetPatientSessions(ctx context.Context, request GetPatientSessionsRequestObject) (GetPatientSessionsResponseObject, error)
 	// Isi struk
 	// (GET /v1/receipts/{id})
 	GetReceiptsId(ctx context.Context, request GetReceiptsIdRequestObject) (GetReceiptsIdResponseObject, error)
@@ -7855,30 +7783,6 @@ func (sh *strictHandler) PostPatientRegister(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PostPatientRegisterResponseObject); ok {
 		if err := validResponse.VisitPostPatientRegisterResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetPatientSessions operation middleware
-func (sh *strictHandler) GetPatientSessions(w http.ResponseWriter, r *http.Request) {
-	var request GetPatientSessionsRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetPatientSessions(ctx, request.(GetPatientSessionsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetPatientSessions")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetPatientSessionsResponseObject); ok {
-		if err := validResponse.VisitGetPatientSessionsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

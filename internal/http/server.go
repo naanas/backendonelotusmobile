@@ -89,6 +89,7 @@ func NewRouter(d *app.Deps, svc Services, bus *events.Bus, waSecret string, moun
 		r.Get("/v1/patient/payment-channels", s.patientPaymentChannels)
 		r.Get("/v1/patient/home-visit/estimate", s.patientHomeVisitEstimate)
 		r.Get("/v1/patient/booking-requests", s.patientBookingRequests)
+		r.Get("/v1/patient/sessions", s.patientPemeriksaan)
 		r.Post("/v1/patient/bookings/{id}/accept-proposal", s.patientAcceptProposal)
 		r.Put("/v1/patient/intake-files", s.patientIntakeUpload)
 		r.Post("/v1/patient/bookings/{id}/intake-files", s.patientAttachIntake)

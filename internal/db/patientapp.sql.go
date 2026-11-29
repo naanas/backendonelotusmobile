@@ -348,47 +348,6 @@ func (q *Queries) OtpSentLastHour(ctx context.Context, phone string) (int32, err
 	return column_1, err
 }
 
-const patientCompletedSessions = `-- name: PatientCompletedSessions :many
-SELECT se.id, se.scheduled_start, sv.name AS service_name, coalesce(st.name, '')::text AS therapist_name
-FROM sessions se JOIN services sv ON sv.id = se.service_id LEFT JOIN staff st ON st.id = se.therapist_id
-WHERE se.patient_id = $1 AND se.status = 'completed'
-ORDER BY se.scheduled_start DESC LIMIT 100
-`
-
-type PatientCompletedSessionsRow struct {
-	ID             uuid.UUID
-	ScheduledStart time.Time
-	ServiceName    string
-	TherapistName  string
-}
-
-// ---- sesi versi pasien ----
-// Riwayat jadwal pasien (Jadwal saya → Riwayat): sesi yang sudah selesai.
-func (q *Queries) PatientCompletedSessions(ctx context.Context, patientID uuid.UUID) ([]PatientCompletedSessionsRow, error) {
-	rows, err := q.db.Query(ctx, patientCompletedSessions, patientID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []PatientCompletedSessionsRow
-	for rows.Next() {
-		var i PatientCompletedSessionsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.ScheduledStart,
-			&i.ServiceName,
-			&i.TherapistName,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const patientInvoices = `-- name: PatientInvoices :many
 SELECT id, number, branch_id, patient_id, session_id, kind, status, subtotal, member_discount, voucher_id, voucher_discount, manual_discount, manual_discount_reason, manual_discount_status, points_used, points_discount, total, paid_amount, refunded_amount, balance, issued_at, issued_by, paid_at, cancelled_at, cancel_reason, business_date, created_at, updated_at, version FROM invoices WHERE patient_id = $1 AND status <> 'draft'
   AND ($2::text[] IS NULL OR status::text = ANY ($2::text[]))
@@ -483,6 +442,54 @@ UPDATE patient_accounts SET failed_login_count = 0, locked_until = NULL, last_lo
 func (q *Queries) PatientLoginSuccess(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, patientLoginSuccess, id)
 	return err
+}
+
+const patientPemeriksaan = `-- name: PatientPemeriksaan :many
+SELECT id, coalesce(record_date, (created_at AT TIME ZONE 'Asia/Jakarta')::date)::date AS tanggal,
+  complaint, treatment, calming_area, conclusion, therapist_name
+FROM pemeriksaan WHERE patient_id = $1
+ORDER BY tanggal DESC, id DESC LIMIT 100
+`
+
+type PatientPemeriksaanRow struct {
+	ID            int64
+	Tanggal       time.Time
+	Complaint     *string
+	Treatment     *string
+	CalmingArea   *string
+	Conclusion    *string
+	TherapistName *string
+}
+
+// ---- sesi versi pasien ----
+// Riwayat jadwal pasien (Jadwal saya → Riwayat): sesi yang sudah selesai.
+// Riwayat pemeriksaan versi pasien: tanpa analisa, penyebab & rontgen (catatan internal terapis).
+func (q *Queries) PatientPemeriksaan(ctx context.Context, patientID uuid.UUID) ([]PatientPemeriksaanRow, error) {
+	rows, err := q.db.Query(ctx, patientPemeriksaan, patientID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PatientPemeriksaanRow
+	for rows.Next() {
+		var i PatientPemeriksaanRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Tanggal,
+			&i.Complaint,
+			&i.Treatment,
+			&i.CalmingArea,
+			&i.Conclusion,
+			&i.TherapistName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const patientsByPhone = `-- name: PatientsByPhone :many
