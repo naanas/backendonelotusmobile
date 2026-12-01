@@ -182,8 +182,12 @@ func (s *Server) PostPatientConsent(ctx context.Context, req api.PostPatientCons
 }
 
 func (s *Server) addressOut(ctx context.Context, a db.PatientAddress) api.PatientAddress {
+	return addressWith(a, s.svc.PatientApp.ServiceArea(ctx))
+}
+
+func addressWith(a db.PatientAddress, inArea func(lat, lng float64) bool) api.PatientAddress {
 	return api.PatientAddress{Id: ptr(a.ID), Label: a.Label, Address: a.Address, Lat: float32(a.Lat), Lng: float32(a.Lng), Landmark: a.Landmark,
-		IsDefault: ptr(a.IsDefault), InServiceArea: ptr(s.svc.PatientApp.InServiceArea(ctx, a.Lat, a.Lng))}
+		IsDefault: ptr(a.IsDefault), InServiceArea: ptr(inArea(a.Lat, a.Lng))}
 }
 
 func (s *Server) GetPatientAddresses(ctx context.Context, _ api.GetPatientAddressesRequestObject) (api.GetPatientAddressesResponseObject, error) {
@@ -192,8 +196,9 @@ func (s *Server) GetPatientAddresses(ctx context.Context, _ api.GetPatientAddres
 		return nil, err
 	}
 	out := make([]api.PatientAddress, len(rows))
+	inArea := s.svc.PatientApp.ServiceArea(ctx) // cabang aktif dimuat sekali untuk semua alamat
 	for i, a := range rows {
-		out[i] = s.addressOut(ctx, a)
+		out[i] = addressWith(a, inArea)
 	}
 	return api.GetPatientAddresses200JSONResponse{Data: out, Page: api.PageInfo{}}, nil
 }

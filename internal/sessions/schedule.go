@@ -78,26 +78,54 @@ func (s *Service) Slots(ctx context.Context, in SlotInput) ([]Slot, error) {
 	if err != nil {
 		return nil, err
 	}
-	q := s.d.Q
-	svc, err := q.GetService(ctx, in.ServiceID)
-	if app.IsNoRows(err) || (err == nil && !svc.IsActive) {
+	day := DayStart(in.Date)
+	from, to := day, day.AddDate(0, 0, 1)
+	// Semua data jadwal dimuat sekaligus (satu kali bolak-balik ke database); urutan pengecekan error tetap.
+	var (
+		svc                                          db.Service
+		branch                                       db.Branch
+		therapists                                   []db.BranchTherapistsRow
+		sess                                         []db.BusySessionsRow
+		blocks                                       []db.BusyBlocksRow
+		leaves                                       []db.BusyLeavesRow
+		rooms                                        []db.Room
+		svcErr, brErr, thErr, sessErr, blkErr, lvErr error
+		roomErr                                      error
+	)
+	calls := []db.Call{
+		func(q *db.Queries) { svc, svcErr = q.GetService(ctx, in.ServiceID) },
+		func(q *db.Queries) { branch, brErr = q.GetBranch(ctx, branchID) },
+		func(q *db.Queries) { therapists, thErr = q.BranchTherapists(ctx, branchID) },
+		func(q *db.Queries) {
+			sess, sessErr = q.BusySessions(ctx, db.BusySessionsParams{BranchID: branchID, StartsAt: from, EndsAt: to})
+		},
+		func(q *db.Queries) {
+			blocks, blkErr = q.BusyBlocks(ctx, db.BusyBlocksParams{BranchID: branchID, StartsAt: from, EndsAt: to})
+		},
+		func(q *db.Queries) {
+			leaves, lvErr = q.BusyLeaves(ctx, db.BusyLeavesParams{StartsAt: from, EndsAt: to})
+		},
+	}
+	if in.LocationType != "home_visit" {
+		calls = append(calls, func(q *db.Queries) { rooms, roomErr = q.ListRooms(ctx, branchID) })
+	}
+	if err := s.d.Q.Pipeline(ctx, calls...); err != nil {
+		return nil, err
+	}
+	if app.IsNoRows(svcErr) || (svcErr == nil && !svc.IsActive) {
 		return nil, apperr.Field("service_id", "Layanan tidak ditemukan.")
 	}
-	if err != nil {
-		return nil, err
+	if svcErr != nil {
+		return nil, svcErr
 	}
 	if in.LocationType == "home_visit" && !svc.HomeVisitAllowed {
 		return nil, apperr.Field("location_type", "Layanan ini tidak tersedia untuk home visit.")
 	}
-	branch, err := q.GetBranch(ctx, branchID)
-	if err != nil {
-		return nil, err
+	if brErr != nil {
+		return nil, brErr
 	}
-	day := DayStart(in.Date)
-	from, to := day, day.AddDate(0, 0, 1)
-	therapists, err := q.BranchTherapists(ctx, branchID)
-	if err != nil {
-		return nil, err
+	if thErr != nil {
+		return nil, thErr
 	}
 	if in.TherapistID != nil {
 		var keep []db.BranchTherapistsRow
@@ -110,9 +138,8 @@ func (s *Service) Slots(ctx context.Context, in SlotInput) ([]Slot, error) {
 	}
 	busy := map[uuid.UUID][]span{}
 	roomBusy := map[uuid.UUID][]span{}
-	sess, err := q.BusySessions(ctx, db.BusySessionsParams{BranchID: branchID, StartsAt: from, EndsAt: to})
-	if err != nil {
-		return nil, err
+	if sessErr != nil {
+		return nil, sessErr
 	}
 	for _, x := range sess {
 		if x.TherapistID != nil {
@@ -122,25 +149,20 @@ func (s *Service) Slots(ctx context.Context, in SlotInput) ([]Slot, error) {
 			roomBusy[*x.RoomID] = append(roomBusy[*x.RoomID], span{x.ScheduledStart, x.ScheduledEnd})
 		}
 	}
-	blocks, err := q.BusyBlocks(ctx, db.BusyBlocksParams{BranchID: branchID, StartsAt: from, EndsAt: to})
-	if err != nil {
-		return nil, err
+	if blkErr != nil {
+		return nil, blkErr
 	}
 	for _, b := range blocks {
 		busy[b.StaffID] = append(busy[b.StaffID], span{b.StartsAt, b.EndsAt})
 	}
-	leaves, err := q.BusyLeaves(ctx, db.BusyLeavesParams{StartsAt: from, EndsAt: to})
-	if err != nil {
-		return nil, err
+	if lvErr != nil {
+		return nil, lvErr
 	}
 	for _, l := range leaves {
 		busy[l.StaffID] = append(busy[l.StaffID], span{l.StartsAt, l.EndsAt})
 	}
-	var rooms []db.Room
-	if in.LocationType != "home_visit" {
-		if rooms, err = q.ListRooms(ctx, branchID); err != nil {
-			return nil, err
-		}
+	if roomErr != nil {
+		return nil, roomErr
 	}
 	dur := time.Duration(svc.DurationMin) * time.Minute
 	now := s.d.Now()

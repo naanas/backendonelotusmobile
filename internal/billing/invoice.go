@@ -16,7 +16,6 @@ import (
 	"github.com/onelotuspt/api/internal/platform/apperr"
 	"github.com/onelotuspt/api/internal/platform/principal"
 	"github.com/onelotuspt/api/internal/storage"
-	"golang.org/x/sync/errgroup"
 )
 
 var Jakarta = func() *time.Location {
@@ -295,23 +294,53 @@ func (s *Service) PatientInvoices(ctx context.Context, status *string) ([]*Detai
 	if err != nil {
 		return nil, err
 	}
-	// Rincian tiap tagihan (item, pembayaran, struk, …) dimuat paralel: berurutan = ±6 query × N tagihan
-	// bolak-balik ke database, yang membuat layar Paket & pembayaran lambat.
+	// Rincian tiap tagihan (item, pembayaran, sesi, struk) dimuat sekaligus dalam satu batch: dulu ±5 query × N
+	// tagihan bolak-balik ke database, yang membuat layar Paket & pembayaran lambat. Isi sama dengan [detail];
+	// pasien semua tagihan sama (milik pemanggil) sehingga cukup dimuat sekali.
 	out := make([]*Detail, len(rows))
-	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(4) // pool DB = 10 koneksi; sisakan untuk request lain
-	for i, inv := range rows {
-		g.Go(func() error {
-			d, err := s.detail(gctx, s.d.Q, inv)
-			if err != nil {
-				return err
-			}
-			out[i] = d
-			return nil
-		})
+	if len(rows) == 0 {
+		return out, nil
 	}
-	if err := g.Wait(); err != nil {
+	type errs struct{ items, pays, sess, rc error }
+	e := make([]errs, len(rows))
+	var ptErr error
+	var pt db.Patient
+	calls := []db.Call{func(q *db.Queries) { pt, ptErr = q.GetPatient(ctx, *p.PatientID) }}
+	for i, inv := range rows {
+		d := &Detail{Invoice: inv}
+		out[i] = d
+		var sv db.GetSessionViewRow
+		var rc db.Receipt
+		calls = append(calls,
+			func(q *db.Queries) { d.Items, e[i].items = q.ListInvoiceItems(ctx, inv.ID) },
+			func(q *db.Queries) { d.Payments, e[i].pays = q.ListInvoicePayments(ctx, inv.ID) },
+			func(q *db.Queries) {
+				if rc, e[i].rc = q.GetReceiptByInvoice(ctx, inv.ID); e[i].rc == nil {
+					d.Receipt = &rc
+				}
+			})
+		if inv.SessionID != nil {
+			calls = append(calls, func(q *db.Queries) {
+				if sv, e[i].sess = q.GetSessionView(ctx, *inv.SessionID); e[i].sess == nil {
+					d.Session = &sv
+				}
+			})
+		}
+	}
+	if err := s.d.Q.Pipeline(ctx, calls...); err != nil {
 		return nil, err
+	}
+	if ptErr != nil {
+		return nil, ptErr
+	}
+	for i, d := range out {
+		if e[i].items != nil {
+			return nil, e[i].items
+		}
+		if e[i].pays != nil {
+			return nil, e[i].pays
+		}
+		d.Patient = pt
 	}
 	return out, nil
 }

@@ -54,30 +54,46 @@ type Snapshot struct {
 }
 
 func (s *Service) createReceipt(ctx context.Context, q *db.Queries, inv db.Invoice, pays []db.ListInvoicePaymentsRow, earned int32) (db.Receipt, error) {
-	if r, err := q.GetReceiptByInvoice(ctx, inv.ID); err == nil {
-		return r, nil
+	// Data kwitansi dimuat sekaligus (satu kali bolak-balik ke database); urutan pengecekan sama seperti dulu.
+	var (
+		existing                          db.Receipt
+		br                                db.Branch
+		pt                                db.Patient
+		items                             []db.InvoiceItem
+		sv                                db.GetSessionViewRow
+		exErr, brErr, ptErr, itErr, svErr error
+	)
+	calls := []db.Call{
+		func(q *db.Queries) { existing, exErr = q.GetReceiptByInvoice(ctx, inv.ID) },
+		func(q *db.Queries) { br, brErr = q.GetBranch(ctx, inv.BranchID) },
+		func(q *db.Queries) { pt, ptErr = q.GetPatient(ctx, inv.PatientID) },
+		func(q *db.Queries) { items, itErr = q.ListInvoiceItems(ctx, inv.ID) },
 	}
-	br, err := q.GetBranch(ctx, inv.BranchID)
-	if err != nil {
+	if inv.SessionID != nil {
+		calls = append(calls, func(q *db.Queries) { sv, svErr = q.GetSessionView(ctx, *inv.SessionID) })
+	}
+	if err := q.Pipeline(ctx, calls...); err != nil {
 		return db.Receipt{}, err
 	}
-	pt, err := q.GetPatient(ctx, inv.PatientID)
-	if err != nil {
-		return db.Receipt{}, err
+	if exErr == nil {
+		return existing, nil
 	}
-	items, err := q.ListInvoiceItems(ctx, inv.ID)
-	if err != nil {
-		return db.Receipt{}, err
+	if brErr != nil {
+		return db.Receipt{}, brErr
+	}
+	if ptErr != nil {
+		return db.Receipt{}, ptErr
+	}
+	if itErr != nil {
+		return db.Receipt{}, itErr
 	}
 	var snap Snapshot
 	snap.Branch.Name, snap.Branch.Address = br.Name, br.Address
 	snap.Patient.Name, snap.Patient.Number = pt.Name, deref(pt.Number)
 	snap.InvoiceNumber = deref(inv.Number)
 	snap.PointsEarned = earned
-	if inv.SessionID != nil {
-		if v, err := q.GetSessionView(ctx, *inv.SessionID); err == nil {
-			snap.TherapistName = v.TherapistName
-		}
+	if inv.SessionID != nil && svErr == nil {
+		snap.TherapistName = sv.TherapistName
 	}
 	for _, it := range items {
 		snap.Items = append(snap.Items, ReceiptItem{ID: it.ID, Kind: string(it.Kind), ServiceID: it.ServiceID, PackageID: it.PackageID,

@@ -695,17 +695,30 @@ type AddressInput struct {
 
 // InServiceArea: alamat dalam jangkauan home visit salah satu cabang (home_visit_max_km; kosong = dilayani).
 func (s *Service) InServiceArea(ctx context.Context, lat, lng float64) bool {
-	bs, err := s.d.Q.ActiveBranches(ctx)
-	if err != nil {
+	return s.ServiceArea(ctx)(lat, lng)
+}
+
+// ServiceArea: seperti [Service.InServiceArea] untuk banyak titik; cabang aktif dimuat sekali saja.
+func (s *Service) ServiceArea(ctx context.Context) func(lat, lng float64) bool {
+	var bs []db.Branch
+	var err error
+	loaded := false
+	return func(lat, lng float64) bool {
+		if !loaded { // dimuat saat pertama dipakai
+			loaded = true
+			bs, err = s.d.Q.ActiveBranches(ctx)
+		}
+		if err != nil {
+			return false
+		}
+		for _, b := range bs {
+			max, ok := numeric(b.HomeVisitMaxKm)
+			if !ok || sessions.Haversine(b.Lat, b.Lng, lat, lng) <= max {
+				return true
+			}
+		}
 		return false
 	}
-	for _, b := range bs {
-		max, ok := numeric(b.HomeVisitMaxKm)
-		if !ok || sessions.Haversine(b.Lat, b.Lng, lat, lng) <= max {
-			return true
-		}
-	}
-	return false
 }
 
 func numeric(n pgtype.Numeric) (float64, bool) {

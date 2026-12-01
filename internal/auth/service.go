@@ -359,12 +359,20 @@ func (s *Service) Authenticate(ctx context.Context, claims *authn.Claims, branch
 		return nil, apperr.ErrAuthExpired
 	}
 	if claims.Type == authn.SubjectPatient {
-		sess, err := s.d.Q.GetActiveAuthSession(ctx, sid)
-		if err != nil || sess.SubjectID != subID {
+		// Sesi & akun dimuat sekaligus (satu kali bolak-balik ke database) — dipanggil di setiap request pasien.
+		var sess db.AuthSession
+		var acc db.PatientAccount
+		var sessErr, accErr error
+		if err := s.d.Q.Pipeline(ctx,
+			func(q *db.Queries) { sess, sessErr = q.GetActiveAuthSession(ctx, sid) },
+			func(q *db.Queries) { acc, accErr = q.GetPatientAccount(ctx, subID) },
+		); err != nil {
 			return nil, apperr.ErrAuthExpired
 		}
-		acc, err := s.d.Q.GetPatientAccount(ctx, subID)
-		if err != nil || acc.DeletedAt != nil {
+		if sessErr != nil || sess.SubjectID != subID {
+			return nil, apperr.ErrAuthExpired
+		}
+		if accErr != nil || acc.DeletedAt != nil {
 			return nil, apperr.ErrAuthExpired
 		}
 		return &principal.Principal{Type: authn.SubjectPatient, ID: subID, SessionID: sid, PatientID: acc.PatientID,

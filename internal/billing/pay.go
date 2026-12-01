@@ -359,25 +359,45 @@ func (s *Service) afterPaid(ctx context.Context, q *db.Queries, inv db.Invoice) 
 			return err
 		}
 	}
+	// Data untuk notifikasi Formulir & kasir dimuat sekaligus (satu kali bolak-balik ke database).
+	var (
+		fb                    db.FormulirBooking
+		sv                    db.GetSessionViewRow
+		cashiers              []uuid.UUID
+		pt                    db.Patient
+		fbErr, svErr, cashErr error
+	)
+	calls := []db.Call{
+		func(q *db.Queries) {
+			cashiers, cashErr = q.StaffIDsWithRole(ctx, db.StaffIDsWithRoleParams{Role: db.StaffRoleCashier, BranchID: &inv.BranchID})
+		},
+		func(q *db.Queries) { pt, _ = q.GetPatient(ctx, inv.PatientID) },
+	}
+	if inv.SessionID != nil {
+		calls = append(calls,
+			func(q *db.Queries) { fb, fbErr = q.FormulirBookingOfSession(ctx, *inv.SessionID) },
+			func(q *db.Queries) { sv, svErr = q.GetSessionView(ctx, *inv.SessionID) })
+	}
+	if err := q.Pipeline(ctx, calls...); err != nil {
+		return err
+	}
 	// Booking form web / aplikasi yang baru lunas → masuk menu Formulir → beri tahu admin & terapis.
 	if inv.SessionID != nil {
-		if fb, err := q.FormulirBookingOfSession(ctx, *inv.SessionID); err == nil {
+		if fbErr == nil {
 			when := ""
-			if v, err := q.GetSessionView(ctx, *inv.SessionID); err == nil {
-				when = v.Session.ScheduledStart.In(jakartaTZ).Format("02/01 15:04")
+			if svErr == nil {
+				when = sv.Session.ScheduledStart.In(jakartaTZ).Format("02/01 15:04")
 			}
 			if err := notify.FormulirBaru(ctx, q, fb.BranchID, fb.ID, fb.Source, fb.PatientName, fb.ServiceName, when, true); err != nil {
 				return err
 			}
-		} else if !app.IsNoRows(err) {
-			return err
+		} else if !app.IsNoRows(fbErr) {
+			return fbErr
 		}
 	}
-	cashiers, err := q.StaffIDsWithRole(ctx, db.StaffIDsWithRoleParams{Role: db.StaffRoleCashier, BranchID: &inv.BranchID})
-	if err != nil {
-		return err
+	if cashErr != nil {
+		return cashErr
 	}
-	pt, _ := q.GetPatient(ctx, inv.PatientID)
 	return notifyStaff(ctx, q, cashiers, "payment.paid", "Pembayaran berhasil", fmt.Sprintf("%s · %s lunas.", pt.Name, deref(inv.Number)),
 		"onelotus://invoices/"+inv.ID.String(), map[string]any{"invoice_id": inv.ID})
 }

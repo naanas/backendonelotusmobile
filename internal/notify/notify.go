@@ -97,17 +97,96 @@ func send(ctx context.Context, q *db.Queries, kind db.SubjectType, ids []uuid.UU
 	if m.DeepLink != "" {
 		link = &m.DeepLink
 	}
+	// Semua penerima diproses sekaligus: (1) satu batch berisi notifikasi + token, preferensi & jam tenang tiap
+	// penerima, (2) satu batch antrean push. Dulu 2–5 query per penerima berurutan (±83 ms per query ke DB).
+	// Push lewat message_outbox (§11): jenis terkunci (keamanan, persetujuan, pembayaran) selalu dikirim; selain itu hormati pengaturan & jam tenang.
+	type rcpt struct {
+		id                uuid.UUID
+		createErr, tokErr error
+		prefErr, quietErr error
+		tokens            []*string
+		on                bool
+		qh                db.QuietHour
+	}
+	locked := TypeLocked(m.Type)
 	seen := map[uuid.UUID]bool{}
+	var rs []*rcpt
 	for _, id := range ids {
-		if seen[id] {
+		if !seen[id] {
+			seen[id] = true
+			rs = append(rs, &rcpt{id: id})
+		}
+	}
+	var calls []db.Call
+	for _, r := range rs {
+		calls = append(calls,
+			func(q *db.Queries) {
+				r.createErr = q.CreateNotification(ctx, db.CreateNotificationParams{RecipientType: kind, RecipientID: r.id, Type: m.Type,
+					Title: m.Title, Body: m.Body, DeepLink: link, Data: raw})
+			},
+			func(q *db.Queries) {
+				r.tokens, r.tokErr = q.PushTokensOf(ctx, db.PushTokensOfParams{SubjectType: kind, SubjectID: r.id})
+			})
+		if !locked {
+			calls = append(calls,
+				func(q *db.Queries) {
+					r.on, r.prefErr = q.PrefEnabled(ctx, db.PrefEnabledParams{SubjectType: kind, SubjectID: r.id, Type: m.Type})
+				},
+				func(q *db.Queries) {
+					r.qh, r.quietErr = q.GetQuietHoursOf(ctx, db.GetQuietHoursOfParams{SubjectType: kind, SubjectID: r.id})
+				})
+		}
+	}
+	if err := q.Pipeline(ctx, calls...); err != nil {
+		return err
+	}
+	vars, _ := json.Marshal(map[string]any{"title": m.Title, "body": m.Body, "deep_link": m.DeepLink, "data": json.RawMessage(raw)})
+	rt := "notification"
+	now := time.Now()
+	var pushes []db.Call
+	var pushErrs []error
+	for _, r := range rs {
+		if r.createErr != nil {
+			return r.createErr
+		}
+		if r.tokErr != nil {
+			return r.tokErr
+		}
+		if len(r.tokens) == 0 {
 			continue
 		}
-		seen[id] = true
-		if err := q.CreateNotification(ctx, db.CreateNotificationParams{RecipientType: kind, RecipientID: id, Type: m.Type,
-			Title: m.Title, Body: m.Body, DeepLink: link, Data: raw}); err != nil {
-			return err
+		sendAfter := now
+		if !locked {
+			if r.prefErr != nil {
+				return r.prefErr
+			}
+			if !r.on {
+				continue
+			}
+			if r.quietErr == nil && r.qh.Enabled {
+				sendAfter = afterQuiet(sendAfter, r.qh.Starts.Microseconds/60e6, r.qh.Ends.Microseconds/60e6)
+			}
 		}
-		if err := queuePush(ctx, q, kind, id, m, raw); err != nil {
+		relID := r.id
+		for _, t := range r.tokens {
+			if t == nil {
+				continue
+			}
+			p := db.QueuePushParams{Recipient: *t, TemplateKey: &m.Type, Variables: vars, Body: &m.Body,
+				RelatedType: &rt, RelatedID: &relID, SendAfter: sendAfter}
+			k := len(pushErrs)
+			pushErrs = append(pushErrs, nil)
+			pushes = append(pushes, func(q *db.Queries) { pushErrs[k] = q.QueuePush(ctx, p) })
+		}
+	}
+	if len(pushes) == 0 {
+		return nil
+	}
+	if err := q.Pipeline(ctx, pushes...); err != nil {
+		return err
+	}
+	for _, err := range pushErrs {
+		if err != nil {
 			return err
 		}
 	}
@@ -121,40 +200,6 @@ var jakarta = func() *time.Location {
 	}
 	return l
 }()
-
-// queuePush: push ke setiap perangkat penerima lewat message_outbox (§11). Pengaturan & jam tenang dihormati
-// kecuali jenis terkunci (keamanan, persetujuan, pembayaran).
-func queuePush(ctx context.Context, q *db.Queries, kind db.SubjectType, id uuid.UUID, m Message, data json.RawMessage) error {
-	tokens, err := q.PushTokensOf(ctx, db.PushTokensOfParams{SubjectType: kind, SubjectID: id})
-	if err != nil || len(tokens) == 0 {
-		return err
-	}
-	sendAfter := time.Now()
-	if !TypeLocked(m.Type) {
-		on, err := q.PrefEnabled(ctx, db.PrefEnabledParams{SubjectType: kind, SubjectID: id, Type: m.Type})
-		if err != nil {
-			return err
-		}
-		if !on {
-			return nil
-		}
-		if qh, err := q.GetQuietHoursOf(ctx, db.GetQuietHoursOfParams{SubjectType: kind, SubjectID: id}); err == nil && qh.Enabled {
-			sendAfter = afterQuiet(sendAfter, qh.Starts.Microseconds/60e6, qh.Ends.Microseconds/60e6)
-		}
-	}
-	vars, _ := json.Marshal(map[string]any{"title": m.Title, "body": m.Body, "deep_link": m.DeepLink, "data": json.RawMessage(data)})
-	rt := "notification"
-	for _, t := range tokens {
-		if t == nil {
-			continue
-		}
-		if err := q.QueuePush(ctx, db.QueuePushParams{Recipient: *t, TemplateKey: &m.Type, Variables: vars, Body: &m.Body,
-			RelatedType: &rt, RelatedID: &id, SendAfter: sendAfter}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
 
 // afterQuiet: bila sekarang dalam jam tenang [start, end) (menit sejak 00:00 WIB, boleh melewati tengah malam),
 // kirim saat jam tenang berakhir.
