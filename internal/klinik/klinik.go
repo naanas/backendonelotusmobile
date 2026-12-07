@@ -72,6 +72,7 @@ func (s *Service) Routes(r chi.Router) {
 		r.Post("/users", s.userCreate)
 		r.Delete("/users/{id}", s.userDelete)
 		r.Put("/users/{id}/password", s.userPassword)
+		r.Put("/users/{id}/cabang", s.userCabang)
 		r.Get("/sesi/ringkasan", s.sesiRingkasan)
 	})
 }

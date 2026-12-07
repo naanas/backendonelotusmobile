@@ -76,7 +76,16 @@ func (s *Service) withSlots(ctx context.Context, rows []db.ListBookingsRow) []It
 
 func (s *Service) get(ctx context.Context, id uuid.UUID) (Item, error) {
 	p := principal.From(ctx)
-	rows, err := s.d.Q.ListBookings(ctx, db.ListBookingsParams{BranchID: &p.BranchID})
+	// Cabang milik booking, bukan cabang aktif staf: admin multi-cabang bisa menerima booking cabang lain
+	// (sama dengan pengecekan di Accept/respond). Dulu memakai cabang aktif → sesudah diterima malah 404.
+	b, err := s.d.Q.GetBookingForUpdate(ctx, id)
+	if app.IsNoRows(err) || (err == nil && !p.InBranch(b.BranchID)) {
+		return Item{}, apperr.NotFound("Booking tidak ditemukan.")
+	}
+	if err != nil {
+		return Item{}, err
+	}
+	rows, err := s.d.Q.ListBookings(ctx, db.ListBookingsParams{BranchID: &b.BranchID, PatientID: b.PatientID}) // daftar maks 200 baris: persempit
 	if err != nil {
 		return Item{}, err
 	}

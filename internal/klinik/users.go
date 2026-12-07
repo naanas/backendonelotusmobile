@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,16 +26,19 @@ type User struct {
 	Role      string    `json:"role"` // admin / terapis
 	CreatedAt *string   `json:"created_at"`
 	Saya      bool      `json:"saya"`
+	Cabang    []SesiRef `json:"cabang"` // cabang yang boleh dipilih saat login
 }
 
 const userCols = `s.id, s.name, s.username,
   CASE WHEN EXISTS (SELECT 1 FROM staff_roles r WHERE r.staff_id = s.id AND r.role IN ('admin', 'owner')) THEN 'admin' ELSE 'terapis' END,
-  s.created_at`
+  s.created_at,
+  coalesce((SELECT json_agg(json_build_object('id', b.id, 'nama', b.name) ORDER BY b.name)
+    FROM branches b WHERE b.id IN (SELECT r.branch_id FROM staff_roles r WHERE r.staff_id = s.id)), '[]'::json)`
 
 func scanUser(row pgx.Row, me uuid.UUID) (User, error) {
 	var u User
 	var c time.Time
-	err := row.Scan(&u.ID, &u.Name, &u.Username, &u.Role, &c)
+	err := row.Scan(&u.ID, &u.Name, &u.Username, &u.Role, &c, &u.Cabang)
 	u.CreatedAt = fmtTime(&c)
 	u.Saya = u.ID == me
 	return u, err
@@ -72,6 +76,26 @@ type userInput struct {
 	Username *string `json:"username"`
 	Password *string `json:"password"`
 	Role     *string `json:"role"` // opsional: "terapis" (bawaan, seperti Laravel) atau "admin"
+	// Opsional: cabang yang boleh dipilih user (seperti centang cabang di Laravel). Kosong = cabang aktif admin.
+	Cabang []string `json:"cabang"`
+}
+
+// cabangDipilih: id cabang dari isian; harus cabang yang dipegang admin. Kosong → nil (pemanggil memakai bawaan).
+func cabangDipilih(ids []string, boleh []uuid.UUID, f map[string]string) []uuid.UUID {
+	var out []uuid.UUID
+	seen := map[uuid.UUID]bool{}
+	for _, raw := range ids {
+		id, err := uuid.Parse(strings.TrimSpace(raw))
+		if err != nil || !slices.Contains(boleh, id) {
+			f["cabang"] = "Cabang tidak dikenal atau bukan cabang yang kamu pegang."
+			return nil
+		}
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 func checkPassword(pw string, f map[string]string) {
@@ -109,6 +133,7 @@ func (s *Service) userCreate(w http.ResponseWriter, r *http.Request) {
 	default:
 		f["role"] = "Pilih peran admin atau terapis."
 	}
+	cabang := cabangDipilih(in.Cabang, principal.From(ctx).BranchIDs, f)
 	if len(f) > 0 {
 		apperr.Write(w, r, apperr.Validation(f))
 		return
@@ -130,6 +155,11 @@ func (s *Service) userCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO staff (name, username, password_hash, must_change_password, password_changed_at)
 			VALUES ($1, $2, $3, false, now()) RETURNING id`, name, username, hash).Scan(&id); err != nil {
+			return err
+		}
+		if len(cabang) > 0 {
+			_, err := tx.Exec(ctx, `INSERT INTO staff_roles (staff_id, branch_id, role)
+				SELECT $1, b, $3::staff_role FROM unnest($2::uuid[]) b`, id, cabang, role)
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO staff_roles (staff_id, branch_id, role)
@@ -237,4 +267,52 @@ func (s *Service) userPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ok(w, map[string]any{"updated": true})
+}
+
+// PUT /v1/klinik/users/{id}/cabang {cabang: [id…]} — atur cabang yang boleh dipilih user saat login.
+// Hanya cabang yang dipegang admin yang diubah; peran user (admin/terapis) tetap; peran owner tidak disentuh.
+func (s *Service) userCabang(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id, okID := uuidParam(w, r, "User tidak ditemukan.")
+	if !okID {
+		return
+	}
+	var in userInput
+	if !decode(w, r, &in) {
+		return
+	}
+	me := principal.From(ctx)
+	f := map[string]string{}
+	cabang := cabangDipilih(in.Cabang, me.BranchIDs, f)
+	if len(f) == 0 && len(cabang) == 0 {
+		f["cabang"] = "Pilih minimal satu cabang."
+	}
+	if len(f) > 0 {
+		apperr.Write(w, r, apperr.Validation(f))
+		return
+	}
+	err := pgx.BeginFunc(ctx, s.d.Pool, func(tx pgx.Tx) error {
+		var role string
+		if err := tx.QueryRow(ctx, `SELECT CASE WHEN EXISTS (SELECT 1 FROM staff_roles r WHERE r.staff_id = s.id AND r.role IN ('admin', 'owner'))
+			THEN 'admin' ELSE 'therapist' END FROM staff s WHERE s.id = $1 AND s.status = 'active' FOR UPDATE`, id).Scan(&role); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM staff_roles WHERE staff_id = $1 AND role IN ('admin', 'therapist')
+			AND branch_id = ANY($2::uuid[]) AND NOT branch_id = ANY($3::uuid[])`, id, me.BranchIDs, cabang); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO staff_roles (staff_id, branch_id, role)
+			SELECT $1, b, $3::staff_role FROM unnest($2::uuid[]) b ON CONFLICT DO NOTHING`, id, cabang, role)
+		return err
+	})
+	if err != nil {
+		fail(w, r, err, "User tidak ditemukan.")
+		return
+	}
+	u, err := scanUser(s.d.Pool.QueryRow(ctx, `SELECT `+userCols+` FROM staff s WHERE s.id = $1`, id), me.ID)
+	if err != nil {
+		apperr.Write(w, r, err)
+		return
+	}
+	ok(w, u)
 }
