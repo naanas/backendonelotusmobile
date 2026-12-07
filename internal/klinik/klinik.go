@@ -59,6 +59,13 @@ func (s *Service) Routes(r chi.Router) {
 	r.Post("/formulir/{id}/setujui", s.formulirApprove)
 	r.Post("/formulir/{id}/tolak", s.formulirReject)
 
+	r.Get("/sesi", s.sesiList)
+	r.Get("/sesi/{id}", s.sesiGet)
+	r.Post("/sesi/{id}/mulai", s.sesiMulai)
+	r.Post("/sesi/{id}/selesai", s.sesiSelesai)
+	r.Post("/sesi/{id}/terapis", s.sesiGantiTerapis)
+	r.Get("/terapis", s.terapisList)
+
 	r.Group(func(r chi.Router) {
 		r.Use(adminOnly)
 		r.Get("/users", s.userList)

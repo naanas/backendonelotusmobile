@@ -158,7 +158,7 @@ func (s *Service) Accept(ctx context.Context, id uuid.UUID, in Decision) (Item, 
 	err := s.d.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error {
 		var err error
 		b, err = q.GetBookingForUpdate(ctx, id)
-		if app.IsNoRows(err) || (err == nil && b.BranchID != p.BranchID) {
+		if app.IsNoRows(err) || (err == nil && !p.InBranch(b.BranchID)) { // staf multi-cabang: cabang booking, bukan cabang aktif
 			return apperr.NotFound("Booking tidak ditemukan.")
 		}
 		if err != nil {
@@ -204,7 +204,7 @@ func (s *Service) Accept(ctx context.Context, id uuid.UUID, in Decision) (Item, 
 	}
 	var addr map[string]any
 	_ = json.Unmarshal(b.Address, &addr)
-	v, err := s.sessions.Create(ctx, sessions.CreateInput{PatientID: *b.PatientID, ServiceID: b.ServiceID, TherapistID: therapist,
+	v, err := s.sessions.Create(ctx, sessions.CreateInput{BranchID: &b.BranchID, PatientID: *b.PatientID, ServiceID: b.ServiceID, TherapistID: therapist,
 		AnyTherapist: therapist == nil, RoomID: in.RoomID, LocationType: string(b.LocationType), Address: addr, Start: start, Note: b.Note})
 	if err != nil {
 		return Item{}, err
@@ -300,7 +300,7 @@ func (s *Service) respond(ctx context.Context, id uuid.UUID, st db.BookingStatus
 	}
 	err := s.d.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error {
 		b, err := q.GetBookingForUpdate(ctx, id)
-		if app.IsNoRows(err) || (err == nil && b.BranchID != p.BranchID) {
+		if app.IsNoRows(err) || (err == nil && !p.InBranch(b.BranchID)) { // staf multi-cabang: cabang booking, bukan cabang aktif
 			return apperr.NotFound("Booking tidak ditemukan.")
 		}
 		if err != nil {

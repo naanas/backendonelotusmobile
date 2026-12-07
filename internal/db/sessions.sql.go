@@ -46,7 +46,7 @@ func (q *Queries) BranchTherapists(ctx context.Context, branchID uuid.UUID) ([]B
 
 const busyBlocks = `-- name: BusyBlocks :many
 SELECT staff_id, starts_at, ends_at FROM availability_blocks
-WHERE branch_id = $1 AND starts_at < $2 AND ends_at > $3
+WHERE (branch_id = $1 OR staff_id IN (SELECT staff_id FROM staff_roles WHERE branch_id = $1 AND role = 'therapist')) AND starts_at < $2 AND ends_at > $3
 `
 
 type BusyBlocksParams struct {
@@ -119,7 +119,7 @@ func (q *Queries) BusyLeaves(ctx context.Context, arg BusyLeavesParams) ([]BusyL
 
 const busySessions = `-- name: BusySessions :many
 SELECT id, therapist_id, room_id, scheduled_start, scheduled_end FROM sessions
-WHERE branch_id = $1 AND status IN ('pending_confirmation', 'scheduled', 'arrived', 'in_progress')
+WHERE (branch_id = $1 OR therapist_id IN (SELECT staff_id FROM staff_roles WHERE branch_id = $1 AND role = 'therapist')) AND status IN ('pending_confirmation', 'scheduled', 'arrived', 'in_progress')
   AND scheduled_start < $2 AND scheduled_end > $3
 `
 

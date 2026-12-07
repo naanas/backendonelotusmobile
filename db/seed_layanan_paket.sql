@@ -1,7 +1,7 @@
 -- ============================================================================
 -- One Lotus — data LAYANAN & PAKET (jalankan di Supabase → SQL Editor).
 -- Aman dijalankan berulang (tidak menggandakan data).
--- Cabang: One Lotus Malang (5b9a6393-c3a9-4214-bcfe-8525c119ee46). Cabang lain: tambahkan barisnya
+-- Cabang: One Lotus Turen (5b9a6393-c3a9-4214-bcfe-8525c119ee46). Cabang lain: tambahkan barisnya
 -- di bagian "cabang tempat layanan/paket tersedia" setelah cabangnya dibuat.
 -- ============================================================================
 BEGIN;
@@ -21,7 +21,7 @@ INSERT INTO public.services (id, name, duration_min, price, home_visit_allowed, 
 ON CONFLICT (id) DO UPDATE SET name = excluded.name, duration_min = excluded.duration_min, price = excluded.price,
   home_visit_allowed = excluded.home_visit_allowed, is_active = excluded.is_active;
 
--- Cabang tempat layanan tersedia (semua layanan di One Lotus Malang).
+-- Cabang tempat layanan tersedia (semua layanan di One Lotus Turen).
 INSERT INTO public.service_branches (service_id, branch_id)
 SELECT s.id, '5b9a6393-c3a9-4214-bcfe-8525c119ee46'::uuid FROM public.services s
 ON CONFLICT DO NOTHING;

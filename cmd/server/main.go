@@ -131,6 +131,7 @@ func main() {
 	bookingService := bookingsvc.New(deps, sessionService, bus)
 	// Kunci tanda tangan candidate_id penautan pasien: diturunkan dari kunci JWT.
 	patientAppService := patientappsvc.New(deps, authService, patientService, sessionService, bookingService, signer.Secret())
+	klinikService := klinik.New(deps, bookingService, uploadService)
 	router := apihttp.NewRouter(deps, apihttp.Services{
 		Auth:       authService,
 		Sessions:   sessionService,
@@ -141,7 +142,7 @@ func main() {
 		Geo:        geo.New(),
 		WebForm: webform.New(deps, patientService, bookingService, sessionService, billingService, uploadService,
 			webFormKey(cfg.WebFormSecret, cfg.JWTPrivateKey+cfg.JWTSecret)),
-		Klinik: klinik.New(deps, bookingService, uploadService),
+		Klinik: klinikService,
 	}, bus, cfg.WAWebhookSecret, map[string]http.Handler{"/api": healthHandler()})
 
 	// Job terjadwal (§15) di dalam proses.
@@ -183,6 +184,8 @@ func main() {
 		{Name: "payments.expire", Every: time.Minute, Run: billingService.ExpirePayments},
 		{Name: "payments.recheck", Every: 2 * time.Minute, Run: billingService.RecheckPending},
 		{Name: "bookings.expire", Every: 5 * time.Minute, Run: bookingService.Expire},
+		// Sesi yang sedang ditangani otomatis selesai saat durasi layanannya habis.
+		{Name: "sessions.autostop", Every: time.Minute, Run: klinikService.AutoStop},
 		// Unggahan rontgen form web yang tidak pernah dikirim (> 24 jam): hapus objek terenkripsi + barisnya.
 		{Name: "intake.cleanup", Every: time.Hour, Run: uploadService.CleanupIntake},
 		{Name: "reminders.h1", At: "10:00", Run: jobs.Reminders(deps, "reminder_h1", 1)},

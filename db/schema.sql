@@ -444,7 +444,14 @@ CREATE TABLE public.pemeriksaan (
     created_at timestamptz DEFAULT now() NOT NULL,
     created_by uuid,
     updated_at timestamptz DEFAULT now() NOT NULL,
-    booking_id uuid
+    booking_id uuid,
+    session_id uuid,
+    therapist_name_asli text
+);
+-- Terapis (akun staf) yang menangani tiap pemeriksaan; bisa lebih dari satu.
+CREATE TABLE public.pemeriksaan_terapis (
+    pemeriksaan_id bigint NOT NULL,
+    staff_id uuid NOT NULL
 );
 CREATE SEQUENCE public.legacy_records_id_seq
     START WITH 1
@@ -1010,6 +1017,18 @@ CREATE INDEX payments_status_expires_at_idx ON public.payments USING btree (stat
 CREATE INDEX pemeriksaan_date_idx ON public.pemeriksaan USING btree (record_date);
 CREATE INDEX pemeriksaan_patient_idx ON public.pemeriksaan USING btree (patient_id, record_date DESC);
 CREATE INDEX sessions_branch_id_scheduled_start_idx ON public.sessions USING btree (branch_id, scheduled_start);
+CREATE INDEX sessions_therapist_id_scheduled_start_idx ON public.sessions USING btree (therapist_id, scheduled_start);
+CREATE INDEX pemeriksaan_session_id_idx ON public.pemeriksaan USING btree (session_id) WHERE (session_id IS NOT NULL);
+CREATE INDEX pemeriksaan_booking_id_idx ON public.pemeriksaan USING btree (booking_id) WHERE (booking_id IS NOT NULL);
+CREATE INDEX pemeriksaan_terapis_staff_id_idx ON public.pemeriksaan_terapis USING btree (staff_id);
+ALTER TABLE ONLY public.pemeriksaan_terapis
+    ADD CONSTRAINT pemeriksaan_terapis_pkey PRIMARY KEY (pemeriksaan_id, staff_id);
+ALTER TABLE ONLY public.pemeriksaan_terapis
+    ADD CONSTRAINT pemeriksaan_terapis_pemeriksaan_id_fkey FOREIGN KEY (pemeriksaan_id) REFERENCES public.pemeriksaan(id) ON DELETE CASCADE;
+ALTER TABLE ONLY public.pemeriksaan_terapis
+    ADD CONSTRAINT pemeriksaan_terapis_staff_id_fkey FOREIGN KEY (staff_id) REFERENCES public.staff(id) ON DELETE CASCADE;
+ALTER TABLE ONLY public.pemeriksaan
+    ADD CONSTRAINT pemeriksaan_session_id_fkey FOREIGN KEY (session_id) REFERENCES public.sessions(id) ON DELETE SET NULL;
 CREATE UNIQUE INDEX sessions_one_running_per_therapist ON public.sessions USING btree (therapist_id) WHERE (status = 'in_progress'::public.session_status);
 CREATE INDEX sessions_patient_id_scheduled_start_idx ON public.sessions USING btree (patient_id, scheduled_start DESC);
 CREATE INDEX sessions_therapist_id_scheduled_start_idx ON public.sessions USING btree (therapist_id, scheduled_start);

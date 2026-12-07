@@ -44,15 +44,17 @@ WHERE room_id = sqlc.arg(room_id)::uuid
   AND scheduled_start < sqlc.arg(ends_at) AND scheduled_end > sqlc.arg(starts_at)
   AND (sqlc.narg(exclude_id)::uuid IS NULL OR id <> sqlc.narg(exclude_id)::uuid);
 
--- Semua sesi aktif cabang pada rentang (untuk hitung slot).
+-- Sesi aktif pada rentang yang memengaruhi slot cabang: sesi di cabang ini (ruang) + sesi terapis cabang ini
+-- di cabang lain (terapis yang pindah-pindah cabang tidak boleh dobel jadwal).
 -- name: BusySessions :many
 SELECT id, therapist_id, room_id, scheduled_start, scheduled_end FROM sessions
-WHERE branch_id = $1 AND status IN ('pending_confirmation', 'scheduled', 'arrived', 'in_progress')
+WHERE (branch_id = $1 OR therapist_id IN (SELECT staff_id FROM staff_roles WHERE branch_id = $1 AND role = 'therapist')) AND status IN ('pending_confirmation', 'scheduled', 'arrived', 'in_progress')
   AND scheduled_start < sqlc.arg(ends_at) AND scheduled_end > sqlc.arg(starts_at);
 
+-- Blok jam terapis cabang ini (termasuk blok yang dibuat di cabang lain).
 -- name: BusyBlocks :many
 SELECT staff_id, starts_at, ends_at FROM availability_blocks
-WHERE branch_id = $1 AND starts_at < sqlc.arg(ends_at) AND ends_at > sqlc.arg(starts_at);
+WHERE (branch_id = $1 OR staff_id IN (SELECT staff_id FROM staff_roles WHERE branch_id = $1 AND role = 'therapist')) AND starts_at < sqlc.arg(ends_at) AND ends_at > sqlc.arg(starts_at);
 
 -- name: BusyLeaves :many
 SELECT staff_id, starts_at, ends_at FROM leave_requests

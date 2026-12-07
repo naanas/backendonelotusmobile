@@ -29,19 +29,20 @@ type Pemeriksaan struct {
 	Terapis        *string    `json:"terapis"`
 	HasilRontgen   *string    `json:"hasil_rontgen"`
 	BookingID      *uuid.UUID `json:"booking_id"`
+	SesiID         *uuid.UUID `json:"sesi_id"`
 	CreatedAt      *string    `json:"created_at"`
 	UpdatedAt      *string    `json:"updated_at"`
 }
 
 const pemeriksaanCols = `x.id, x.patient_id, x.record_date, x.complaint, x.cause, x.injury_duration, x.analysis, x.treatment,
-  x.calming_area, x.conclusion, x.therapist_name, x.xray_url, x.booking_id, x.created_at, x.updated_at`
+  x.calming_area, x.conclusion, x.therapist_name, x.xray_url, x.booking_id, x.session_id, x.created_at, x.updated_at`
 
 func scanPemeriksaan(row pgx.Row) (Pemeriksaan, error) {
 	var p Pemeriksaan
 	var tgl *time.Time
 	var c, u time.Time
 	err := row.Scan(&p.ID, &p.PasienID, &tgl, &p.Keluhan, &p.Penyebab, &p.LamaCedera, &p.Analisa, &p.Treatment,
-		&p.BagianPenenang, &p.Kesimpulan, &p.Terapis, &p.HasilRontgen, &p.BookingID, &c, &u)
+		&p.BagianPenenang, &p.Kesimpulan, &p.Terapis, &p.HasilRontgen, &p.BookingID, &p.SesiID, &c, &u)
 	p.TglPeriksa = fmtDate(tgl)
 	p.CreatedAt = fmtTime(&c)
 	p.UpdatedAt = fmtTime(&u)
@@ -79,6 +80,7 @@ type pemeriksaanInput struct {
 	HasilRontgen   *string    `json:"hasil_rontgen"`
 	TglPeriksa     *string    `json:"tgl_periksa"` // YYYY-MM-DD; kosong = hari ini (tambah) / tidak diubah (edit)
 	BookingID      *uuid.UUID `json:"booking_id"`  // formulir asal (opsional)
+	SesiID         *uuid.UUID `json:"sesi_id"`     // sesi asal (opsional; dari menu Sesi)
 }
 
 type pemeriksaanValues struct {
@@ -136,12 +138,34 @@ func (s *Service) pemeriksaanCreate(w http.ResponseWriter, r *http.Request) {
 		tgl = *v.tgl
 	}
 	x := v.fields
-	p, err := scanPemeriksaan(s.d.Pool.QueryRow(ctx, `INSERT INTO pemeriksaan AS x (patient_id, record_date, complaint, cause,
-		injury_duration, analysis, treatment, calming_area, conclusion, therapist_name, xray_url, booking_id, created_by)
-		VALUES ($1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-		  (SELECT b.id FROM bookings b WHERE b.id = $12 AND b.patient_id = $1), $13)
-		RETURNING `+pemeriksaanCols,
-		pasienID, tgl.Format(layoutDate), x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], in.BookingID, principal.From(ctx).ID))
+	me := principal.From(ctx).ID
+	var p Pemeriksaan
+	err := pgx.BeginFunc(ctx, s.d.Pool, func(tx pgx.Tx) error {
+		// Sesi asal: dari sesi_id, atau sesi milik booking formulir. Booking diambil dari sesi bila tidak dikirim.
+		var sesi, booking *uuid.UUID
+		var therapist *uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT se.id, coalesce(se.booking_id, b.id), se.therapist_id
+			FROM (SELECT $2::uuid AS sid, $3::uuid AS bid) i
+			LEFT JOIN bookings b ON b.id = i.bid AND b.patient_id = $1
+			LEFT JOIN sessions se ON se.patient_id = $1 AND se.id = coalesce(i.sid, b.session_id)`,
+			pasienID, in.SesiID, in.BookingID).Scan(&sesi, &booking, &therapist)
+		if err != nil {
+			return err
+		}
+		if p, err = scanPemeriksaan(tx.QueryRow(ctx, `INSERT INTO pemeriksaan AS x (patient_id, record_date, complaint, cause,
+			injury_duration, analysis, treatment, calming_area, conclusion, therapist_name, xray_url, booking_id, session_id, created_by)
+			VALUES ($1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+			RETURNING `+pemeriksaanCols,
+			pasienID, tgl.Format(layoutDate), x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], booking, sesi, me)); err != nil {
+			return err
+		}
+		// Terapis yang menangani: terapis sesi; tanpa sesi = terapis yang mengisi (admin tidak dihitung).
+		_, err = tx.Exec(ctx, `INSERT INTO pemeriksaan_terapis (pemeriksaan_id, staff_id)
+			SELECT $1, s.id FROM staff s WHERE s.id = coalesce($2, (SELECT r.staff_id FROM staff_roles r
+			  WHERE r.staff_id = $3 AND r.role = 'therapist' LIMIT 1))
+			ON CONFLICT DO NOTHING`, p.ID, therapist, me)
+		return err
+	})
 	if err != nil {
 		apperr.Write(w, r, err)
 		return
