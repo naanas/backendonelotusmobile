@@ -364,8 +364,15 @@ func (s *Service) pasienUpdate(w http.ResponseWriter, r *http.Request) {
 		if err := lockNomor(ctx, tx); err != nil {
 			return err
 		}
-		if _, err := nomorPasien(ctx, tx, v.nomor, id); err != nil {
+		// Nomor tidak diubah → tidak dicek: data Laravel memang punya nomor ganda (disamakan persis, 7 Des 2026).
+		var lama *int32
+		if err := tx.QueryRow(ctx, `SELECT number FROM patients WHERE id = $1`, id).Scan(&lama); err != nil {
 			return err
+		}
+		if lama == nil || *lama != *v.nomor {
+			if _, err := nomorPasien(ctx, tx, v.nomor, id); err != nil {
+				return err
+			}
 		}
 		tag, err := tx.Exec(ctx, `UPDATE patients p SET number=$2, name=$3, birth_date=$4, phone=coalesce($5, phone), address=$6,
 			gender=$7::gender, occupation=$8, hobby=$9, height_cm=$10, weight_kg=$11, birth_place=$12,

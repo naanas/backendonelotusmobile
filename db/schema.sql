@@ -446,7 +446,8 @@ CREATE TABLE public.pemeriksaan (
     updated_at timestamptz DEFAULT now() NOT NULL,
     booking_id uuid,
     session_id uuid,
-    therapist_name_asli text
+    therapist_name_asli text,
+    legacy_id bigint
 );
 -- Terapis (akun staf) yang menangani tiap pemeriksaan; bisa lebih dari satu.
 CREATE TABLE public.pemeriksaan_terapis (
@@ -526,6 +527,7 @@ CREATE TABLE public.patients (
     created_at timestamptz DEFAULT now() NOT NULL,
     updated_at timestamptz DEFAULT now() NOT NULL,
     version integer DEFAULT 1 NOT NULL,
+    religion text,
     CONSTRAINT patients_birth_date_check CHECK (((birth_date <= CURRENT_DATE) AND (birth_date > (CURRENT_DATE - '120 years'::interval)))),
     CONSTRAINT patients_check CHECK (((legacy_id IS NOT NULL) OR ((length(name) >= 2) AND (length(name) <= 100)))),
     CONSTRAINT patients_check1 CHECK (((legacy_id IS NOT NULL) OR (birth_date IS NOT NULL))),
@@ -647,6 +649,7 @@ CREATE TABLE public.staff (
     created_at timestamptz DEFAULT now() NOT NULL,
     updated_at timestamptz DEFAULT now() NOT NULL,
     version integer DEFAULT 1 NOT NULL,
+    remember_token varchar(100),
     CONSTRAINT staff_name_check CHECK (((length(name) >= 2) AND (length(name) <= 100))),
     CONSTRAINT staff_username_check CHECK ((username ~ '^[a-z0-9.]{4,30}$'::citext))
 );
@@ -923,8 +926,6 @@ ALTER TABLE ONLY public.patient_addresses
 ALTER TABLE ONLY public.patients
     ADD CONSTRAINT patients_legacy_id_key UNIQUE (legacy_id);
 ALTER TABLE ONLY public.patients
-    ADD CONSTRAINT patients_number_key UNIQUE (number);
-ALTER TABLE ONLY public.patients
     ADD CONSTRAINT patients_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY public.patients
     ADD CONSTRAINT patients_referral_code_key UNIQUE (referral_code);
@@ -1020,6 +1021,8 @@ CREATE INDEX sessions_branch_id_scheduled_start_idx ON public.sessions USING btr
 CREATE INDEX sessions_therapist_id_scheduled_start_idx ON public.sessions USING btree (therapist_id, scheduled_start);
 CREATE INDEX pemeriksaan_session_id_idx ON public.pemeriksaan USING btree (session_id) WHERE (session_id IS NOT NULL);
 CREATE INDEX pemeriksaan_booking_id_idx ON public.pemeriksaan USING btree (booking_id) WHERE (booking_id IS NOT NULL);
+CREATE UNIQUE INDEX pemeriksaan_legacy_id_key ON public.pemeriksaan USING btree (legacy_id);
+
 CREATE INDEX pemeriksaan_terapis_staff_id_idx ON public.pemeriksaan_terapis USING btree (staff_id);
 ALTER TABLE ONLY public.pemeriksaan_terapis
     ADD CONSTRAINT pemeriksaan_terapis_pkey PRIMARY KEY (pemeriksaan_id, staff_id);
@@ -1176,3 +1179,14 @@ ALTER TABLE ONLY public.templates
 -- Tutup akses anon/authenticated & aktifkan RLS (tanpa policy = tertutup) di semua tabel.
 
 
+
+CREATE TABLE public.laravel_forms (
+    id bigserial PRIMARY KEY,
+    "timestamp" text,
+    patient_id uuid NOT NULL REFERENCES public.patients (id) ON DELETE CASCADE,
+    created_at timestamptz DEFAULT now() NOT NULL,
+    updated_at timestamptz DEFAULT now() NOT NULL
+);
+CREATE INDEX laravel_forms_patient_id_idx ON public.laravel_forms USING btree (patient_id);
+ALTER TABLE public.laravel_forms ENABLE ROW LEVEL SECURITY;
+CREATE INDEX patients_number_idx ON public.patients USING btree (number);
