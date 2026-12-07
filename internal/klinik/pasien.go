@@ -93,26 +93,19 @@ func (s *Service) pasienList(w http.ResponseWriter, r *http.Request) {
 	admin := isAdmin(r.Context())
 	q := r.URL.Query()
 	page, per := paging(r, 30)
-	where, args := pasienAktif, []any{}
-	if cari := strings.TrimSpace(q.Get("cari")); cari != "" {
-		args = append(args, "%"+strings.ToLower(cari)+"%", strings.TrimPrefix(cari, "#"))
-		cond := `lower(p.name) LIKE $1 OR lower(coalesce(p.address, '')) LIKE $1 OR p.number::text = $2`
-		if admin {
-			if ph, okPh := phone.Normalize(cari); okPh && ph != "" {
-				args = append(args, ph)
-				cond += fmt.Sprintf(` OR p.phone = $%d`, len(args))
-			}
-		}
-		where += ` AND (` + cond + `)`
+	where, args, order, nWhere := pasienAktif, []any{}, "", 0
+	if c, o, a, n := cariPasien(q.Get("cari"), admin, 1); c != "" {
+		where += " AND " + c
+		args, order, nWhere = a, o, n
 	}
 	var total int64
-	if err := s.d.Pool.QueryRow(r.Context(), `SELECT count(*) FROM patients p WHERE `+where, args...).Scan(&total); err != nil {
+	if err := s.d.Pool.QueryRow(r.Context(), `SELECT count(*) FROM patients p WHERE `+where, args[:nWhere]...).Scan(&total); err != nil {
 		apperr.Write(w, r, err)
 		return
 	}
 	n := len(args)
-	rows, err := s.d.Pool.Query(r.Context(), fmt.Sprintf(`SELECT %s FROM patients p WHERE %s ORDER BY p.number DESC LIMIT $%d OFFSET $%d`,
-		pasienCols, where, n+1, n+2), append(args, per, (page-1)*per)...)
+	rows, err := s.d.Pool.Query(r.Context(), fmt.Sprintf(`SELECT %s FROM patients p WHERE %s ORDER BY %sp.number DESC NULLS LAST, p.created_at DESC LIMIT $%d OFFSET $%d`,
+		pasienCols, where, order, n+1, n+2), append(args, per, (page-1)*per)...)
 	if err != nil {
 		apperr.Write(w, r, err)
 		return
