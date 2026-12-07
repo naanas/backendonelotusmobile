@@ -109,3 +109,60 @@ func normalHP(s string) (string, bool) {
 	ph, ok := phone.Normalize(s)
 	return ph, ok && ph != ""
 }
+
+// cariKolom: pencarian satu kolom seperti dropdown "Search" di Laravel (DataTables, cocok sebagian, tidak peka huruf
+// besar/kecil) pada teks yang tampil di tabel: tanggal dd-mm-yyyy, jenis kelamin "Laki - Laki"/"Perempuan",
+// kunjungan kosong "Belum ada data kunjungan.". Kolom tak dikenal → ok=false (pakai pencarian otomatis).
+func cariKolom(by, cari string, start int) (where, order string, args []any, nWhere int, ok bool) {
+	var kolom string
+	switch by {
+	case "nomor":
+		kolom = `coalesce(p.number::text, '')`
+	case "nama":
+		kolom = `lower(p.name)`
+	case "ttl":
+		kolom = `coalesce(to_char(p.birth_date, 'DD-MM-YYYY'), '-')`
+	case "alamat":
+		kolom = `lower(coalesce(p.address, ''))`
+	case "gender":
+		kolom = `(CASE p.gender WHEN 'male' THEN 'laki - laki' WHEN 'female' THEN 'perempuan' ELSE '' END)`
+	case "kunjungan":
+		kolom = `coalesce(` + kunjunganSQL + `, 'belum ada data kunjungan.')`
+	default:
+		return "", "", nil, 0, false
+	}
+	q := strings.ToLower(strings.TrimSpace(cari))
+	if by == "ttl" || by == "kunjungan" {
+		var parts []string
+		for _, t := range strings.Fields(q) {
+			if reTanggal.MatchString(t) {
+				t = normalTanggal(t)
+			}
+			parts = append(parts, t)
+		}
+		q = strings.Join(parts, " ")
+	}
+	if by == "gender" {
+		q = reLakiLaki.ReplaceAllString(q, "laki - laki")
+	}
+	if q == "" {
+		return "", "", nil, 0, true
+	}
+	var semua []string
+	// Seperti pencarian DataTables: tiap kata harus ada di kolom itu.
+	for _, t := range strings.Fields(q) {
+		args = append(args, "%"+strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(t)+"%")
+		semua = append(semua, fmt.Sprintf(`%s LIKE $%d`, kolom, start+len(args)-1))
+	}
+	if by == "gender" && len(semua) > 1 {
+		// "laki - laki" dipecah jadi kata "laki", "-", "laki": cukup cocokkan frasanya.
+		args = []any{"%" + q + "%"}
+		semua = []string{fmt.Sprintf(`%s LIKE $%d`, kolom, start)}
+	}
+	nWhere = len(args)
+	if by == "nomor" {
+		args = append(args, q)
+		order = fmt.Sprintf(`(p.number::text = $%d) DESC, `, start+len(args)-1)
+	}
+	return "(" + strings.Join(semua, " AND ") + ")", order, args, nWhere, true
+}

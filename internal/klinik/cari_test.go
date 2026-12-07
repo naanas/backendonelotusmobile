@@ -47,3 +47,28 @@ func TestCariPasien(t *testing.T) {
 		t.Errorf("kosong: %q", w)
 	}
 }
+
+func TestCariKolom(t *testing.T) {
+	w, o, a, n, ok := cariKolom("nomor", "61", 1)
+	if !ok || !strings.Contains(w, "p.number::text") || n != 1 || len(a) != 2 || o == "" {
+		t.Fatalf("nomor: %s %s %v", w, o, a)
+	}
+	w, _, a, _, _ = cariKolom("ttl", "7/12", 1)
+	if !strings.Contains(w, "birth_date") || a[0] != "%07-12%" {
+		t.Fatalf("ttl: %s %v", w, a)
+	}
+	w, _, a, _, _ = cariKolom("gender", "Laki-Laki", 1)
+	if a[0] != "%laki - laki%" || strings.Count(w, "LIKE") != 1 {
+		t.Fatalf("gender: %s %v", w, a)
+	}
+	_, _, a, _, _ = cariKolom("nama", "50%_", 1)
+	if a[0] != `%50\%\_%` {
+		t.Fatalf("escape: %v", a)
+	}
+	if w, _, _, _, ok := cariKolom("nama", "  ", 1); !ok || w != "" {
+		t.Fatalf("kosong")
+	}
+	if _, _, _, _, ok := cariKolom("hp", "0812", 1); ok {
+		t.Fatalf("kolom tak dikenal harus fallback")
+	}
+}

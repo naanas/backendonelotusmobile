@@ -94,9 +94,14 @@ func (s *Service) pasienList(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	page, per := paging(r, 30)
 	where, args, order, nWhere := pasienAktif, []any{}, "", 0
-	if c, o, a, n := cariPasien(q.Get("cari"), admin, 1); c != "" {
+	// by = kolom pilihan (sama dengan dropdown Laravel); kosong = pencarian otomatis di semua kolom.
+	c, o, a, nw, okBy := cariKolom(strings.TrimSpace(q.Get("by")), q.Get("cari"), 1)
+	if !okBy {
+		c, o, a, nw = cariPasien(q.Get("cari"), admin, 1)
+	}
+	if c != "" {
 		where += " AND " + c
-		args, order, nWhere = a, o, n
+		args, order, nWhere = a, o, nw
 	}
 	var total int64
 	if err := s.d.Pool.QueryRow(r.Context(), `SELECT count(*) FROM patients p WHERE `+where, args[:nWhere]...).Scan(&total); err != nil {
