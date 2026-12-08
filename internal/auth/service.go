@@ -40,8 +40,14 @@ type LoginInput struct {
 
 var errLogin = apperr.ErrAuthInvalid
 
+// NormalUsername: huruf kecil tanpa spasi. Username lama di Laravel MySQL ditulis "Terapis Weni"; di Supabase
+// "terapisweni". Staf boleh mengetik keduanya.
+func NormalUsername(u string) string {
+	return strings.ToLower(strings.Join(strings.Fields(u), ""))
+}
+
 func (s *Service) LoginStaff(ctx context.Context, in LoginInput) (*Tokens, error) {
-	username := strings.ToLower(strings.TrimSpace(in.Username))
+	username := NormalUsername(in.Username)
 	if username == "" || in.Password == "" {
 		return nil, apperr.Validation(map[string]string{"username": "Isi username dan password."})
 	}
@@ -288,7 +294,7 @@ func (s *Service) ChangePassword(ctx context.Context, oldPw, newPw string) error
 
 // Forgot (UM-06): buat approval password_reset untuk owner. Respons selalu sama (tidak membocorkan username).
 func (s *Service) Forgot(ctx context.Context, username, note string) error {
-	st, err := s.d.Q.GetStaffByUsername(ctx, strings.ToLower(strings.TrimSpace(username)))
+	st, err := s.d.Q.GetStaffByUsername(ctx, NormalUsername(username))
 	if app.IsNoRows(err) || (err == nil && st.Status != db.RecordStatusActive) {
 		return nil
 	}
