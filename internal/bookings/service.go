@@ -214,7 +214,9 @@ func (s *Service) Accept(ctx context.Context, id uuid.UUID, in Decision) (Item, 
 	var addr map[string]any
 	_ = json.Unmarshal(b.Address, &addr)
 	v, err := s.sessions.Create(ctx, sessions.CreateInput{BranchID: &b.BranchID, PatientID: *b.PatientID, ServiceID: b.ServiceID, TherapistID: therapist,
-		AnyTherapist: therapist == nil, RoomID: in.RoomID, LocationType: string(b.LocationType), Address: addr, Start: start, Note: b.Note})
+		AnyTherapist: therapist == nil, RoomID: in.RoomID, LocationType: string(b.LocationType), Address: addr, Start: start, Note: b.Note,
+		// Hanya booking aplikasi pasien yang hangus (lihat ExpireBookings); sumber lain boleh disetujui walau jamnya sudah lewat.
+		AllowPast: b.Source != db.BookingSourcePatientApp})
 	if err != nil {
 		return Item{}, err
 	}

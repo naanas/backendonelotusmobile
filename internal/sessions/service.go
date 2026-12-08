@@ -116,8 +116,11 @@ type CreateInput struct {
 	AddressID    *uuid.UUID
 	Start        time.Time
 	WalkIn       bool
-	Note         *string
-	Notify       bool
+	// AllowPast: boleh menjadwalkan di jam yang sudah lewat (persetujuan web booking yang terlambat).
+	// Beda dengan WalkIn: status tetap "terjadwal", jam buka tetap dicek.
+	AllowPast bool
+	Note      *string
+	Notify    bool
 }
 
 type slotCheck struct {
@@ -229,7 +232,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*View, error) {
 		}
 		start := in.Start.UTC().Truncate(time.Minute)
 		end := start.Add(time.Duration(svc.DurationMin) * time.Minute)
-		if !in.WalkIn && start.Before(s.d.Now().Add(-5*time.Minute)) {
+		if !in.WalkIn && !in.AllowPast && start.Before(s.d.Now().Add(-5*time.Minute)) {
 			return apperr.Field("start", "Jam mulai sudah lewat.")
 		}
 		var address json.RawMessage

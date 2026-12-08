@@ -86,6 +86,9 @@ func (q *Queries) CreateBooking(ctx context.Context, arg CreateBookingParams) (B
 const expireBookings = `-- name: ExpireBookings :many
 UPDATE bookings SET status = 'expired'
 WHERE status IN ('pending', 'proposed') AND requested_start < now()
+  -- Hanya booking pasien dari aplikasi mobile yang hangus. Booking web booking / staf tidak (masa transisi):
+  -- admin tetap bisa menyetujui walau jamnya lewat (pasien bisa datang), dan pasien baru tetap mendapat No. Pasien.
+  AND source = 'patient_app'
 RETURNING id
 `
 
