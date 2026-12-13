@@ -289,7 +289,7 @@ func lockNomor(ctx context.Context, tx pgx.Tx) error {
 func nomorPasien(ctx context.Context, tx pgx.Tx, want *int32, except uuid.UUID) (int32, error) {
 	if want != nil {
 		var used bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM patients WHERE number = $1 AND id <> $2)`, *want, except).Scan(&used); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM patients WHERE number = $1 AND id <> $2 AND NOT is_archived AND merged_into_id IS NULL)`, *want, except).Scan(&used); err != nil {
 			return 0, err
 		}
 		if used {
