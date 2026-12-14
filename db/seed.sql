@@ -48,7 +48,7 @@ ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name;
 -- 3. Cabang Klinik (branches) & Ruangan (rooms)
 INSERT INTO public.branches (id, code, name, address, lat, lng, timezone, opening_hours, checkin_radius_m, transport_rate_per_km, is_active) VALUES
   ('5b9a6393-c3a9-4214-bcfe-8525c119ee46', 'TRN', 'One Lotus Turen', 'Jl. Stadion Utara, Turen, Kec. Turen, Kabupaten Malang, Jawa Timur 65175', -8.1695, 112.6958, 'Asia/Jakarta',
-   '{"mon":[["08:00","20:00"]],"tue":[["08:00","20:00"]],"wed":[["08:00","20:00"]],"thu":[["08:00","20:00"]],"fri":[["08:00","20:00"]],"sat":[["08:00","20:00"]],"sun":[["09:00","17:00"]]}'::jsonb,
+   '{"mon":[["10:00","21:00"]],"tue":[["10:00","21:00"]],"wed":[["10:00","21:00"]],"thu":[["10:00","21:00"]],"fri":[["10:00","21:00"]],"sat":[["10:00","21:00"]],"sun":[["10:00","21:00"]]}'::jsonb,
    200, 0, true)
 ON CONFLICT (id) DO NOTHING;
 
